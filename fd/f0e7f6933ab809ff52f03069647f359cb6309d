@@ -1,0 +1,28 @@
+v2_frontend/src/pages/Environments.tsx
+  s_f22ffb9226419b::t_d5feec91a0995a 214-221
+  s_f22ffb9226419b::t_aa0baf154d4556 143-193
+  s_f22ffb9226419b::t_420eda073f10be 211-213
+  s_f22ffb9226419b::t_c74fc8dc2ae1ae 12-27
+  s_f22ffb9226419b::t_fef0976697de9b 348-349
+  s_f22ffb9226419b::t_e83e0cc6bbebc2 600-633,635-664
+  s_f22ffb9226419b::t_183b06c2511245 81-84
+  s_f22ffb9226419b::t_8c45971d3bf79c 194
+v2_api/main.py
+  s_f22ffb9226419b::t_bf3e566d34dc3a 824-911
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "fdf0e7f6933ab809ff52f03069647f359cb6309d",
+  "prompts": {},
+  "sessions": {
+    "s_f22ffb9226419b": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "5942cbfc-cab0-4331-9eb4-01b288d9be91",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
