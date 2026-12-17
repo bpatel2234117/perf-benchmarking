@@ -1,6 +1,7 @@
 import os
 import re
 from pathlib import Path
+from urllib.parse import urlsplit
 import requests
 
 ENV_FILE_PATH = Path(__file__).parent / ".env"
@@ -45,6 +46,10 @@ def normalize_bigid_base_url(base_url: str) -> str:
         raw = fixed
     if not re.match(r"^https?://", raw, re.IGNORECASE):
         raw = "http://" + raw.lstrip("/")
+    # Keep only scheme://host[:port]; drop UI paths/fragments pasted from the browser (e.g. /#/general-settings/licenses).
+    parts = urlsplit(raw)
+    if parts.netloc:
+        raw = f"{parts.scheme}://{parts.netloc}"
     while raw.endswith("/"):
         raw = raw[:-1]
     return raw.strip()
