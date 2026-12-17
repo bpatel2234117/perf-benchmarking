@@ -9,6 +9,22 @@ interface EnvironmentsProps {
   token: string;
 }
 
+type ProvisionStepState = 'running' | 'done' | 'skipped' | 'failed';
+
+interface ProvisionStep {
+  label: string;
+  state: ProvisionStepState;
+  detail: string;
+}
+
+interface ProvisionJob {
+  environment_id: number;
+  status: 'not_started' | 'running' | 'done' | 'failed';
+  steps: ProvisionStep[];
+  error: string;
+  refs: Record<string, string>;
+}
+
 interface EnvironmentRow {
   id: number;
   env_name: string;
@@ -62,6 +78,10 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
   const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState(emptyForm());
   const [syncingVersionId, setSyncingVersionId] = useState<number | null>(null);
+  // Add Environment: credential provisioning progress (shown inside the modal).
+  const [provisionEnvId, setProvisionEnvId] = useState<number | null>(null);
+  const [provisionEnvName, setProvisionEnvName] = useState('');
+  const [provisionLicenseNote, setProvisionLicenseNote] = useState('');
 
   const {
     data: environments,
@@ -120,6 +140,58 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
     }
   };
 
+  const provisionQuery = useQuery<ProvisionJob>({
+    queryKey: ['provision-credentials', provisionEnvId],
+    queryFn: async () => {
+      const res = await axios.get<ProvisionJob>(
+        `${API_BASE}/api/environments/${provisionEnvId}/provision-credentials`,
+        authConfig
+      );
+      return res.data;
+    },
+    enabled: provisionEnvId != null,
+    // Poll while the backend job runs; stop once it reports done or failed.
+    refetchInterval: (q) => (q.state.data?.status === 'running' ? 1000 : false),
+  });
+
+  const provisionMut = useMutation({
+    mutationFn: async (envId: number) => {
+      const res = await axios.post<ProvisionJob>(
+        `${API_BASE}/api/environments/${envId}/provision-credentials`,
+        {},
+        authConfig
+      );
+      return res.data;
+    },
+    onSuccess: (job, envId) => {
+      queryClient.setQueryData(['provision-credentials', envId], job);
+    },
+    onError: (e) => setBanner({ kind: 'err', text: `Credential setup could not start: ${errDetail(e)}` }),
+  });
+
+  // When provisioning finishes: close the modal on success, or keep it open showing the error on failure.
+  React.useEffect(() => {
+    const job = provisionQuery.data;
+    if (provisionEnvId == null || !job || job.status === 'running' || job.status === 'not_started') return;
+    if (job.status === 'done') {
+      const note = provisionLicenseNote ? ` ${provisionLicenseNote}` : '';
+      setModalOpen(false);
+      setEditingId(null);
+      setForm(emptyForm());
+      setBanner({
+        kind: provisionLicenseNote ? 'err' : 'ok',
+        text: `Environment "${provisionEnvName}" created. Vault and credentials configured and tested.${note}`,
+      });
+      setProvisionEnvId(null);
+      return;
+    }
+    setBanner({
+      kind: 'err',
+      text: `Environment "${provisionEnvName}" was created, but credential setup failed: ${job.error}`,
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [provisionQuery.data?.status]);
+
   const createMut = useMutation({
     mutationFn: async () => {
       const res = await axios.post<EnvironmentRow>(`${API_BASE}/api/environments`, {
@@ -136,24 +208,17 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
     },
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['environments'] });
-      setModalOpen(false);
-      setEditingId(null);
-      setForm(emptyForm());
-      const lic = created.license_sync_message
-        ? ` ${created.license_sync_ok ? created.license_sync_message : `License: ${created.license_sync_message}`}`
-        : '';
-      if (created.license_sync_ok === false) {
-        setBanner({
-          kind: 'err',
-          text: `Environment "${created.env_name}" created but license was NOT applied.${lic} Set BIGID_LICENSE_TOKEN in .env and edit/save again.`,
-        });
-        return;
-      }
-      setBanner({
-        kind: 'ok',
-        text: `Environment "${created.env_name}" created.${lic} Syncing version…`,
-      });
-      syncVersionForEnv(created.id, created.env_name);
+      // 1. Version and classifier sync first (needs BigID reachable).
+      await syncVersionForEnv(created.id, created.env_name);
+      // 2. Then Vault and credentials; the modal stays open and shows each step.
+      setProvisionEnvName(created.env_name);
+      setProvisionLicenseNote(
+        created.license_sync_ok === false
+          ? `License was NOT applied${created.license_sync_message ? ` (${created.license_sync_message})` : ''}; set BIGID_LICENSE_TOKEN and save again.`
+          : ''
+      );
+      setProvisionEnvId(created.id);
+      provisionMut.mutate(created.id);
     },
     onError: (e) => setBanner({ kind: 'err', text: errDetail(e) }),
   });
@@ -280,7 +345,8 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
     deleteMut.mutate(env.id);
   };
 
-  const pending = createMut.isPending || updateMut.isPending || deleteMut.isPending || clearLocksMut.isPending;
+  const pending =
+    createMut.isPending || updateMut.isPending || deleteMut.isPending || clearLocksMut.isPending || syncingVersionId != null;
 
   return (
     <div className="animate-in" style={{ display: 'flex', flexDirection: 'column', gap: '2rem' }}>
@@ -531,19 +597,71 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
                 </p>
               )}
             </div>
+            {provisionEnvId != null && (
+              <div style={{ marginTop: '1rem', paddingTop: '0.75rem', borderTop: '1px solid var(--surface-border)' }}>
+                <strong style={{ fontSize: '0.9rem' }}>Setting up Vault and credentials for "{provisionEnvName}"</strong>
+                <ul style={{ listStyle: 'none', padding: 0, margin: '0.5rem 0 0 0', display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
+                  {(provisionQuery.data?.steps ?? []).map((s) => (
+                    <li key={s.label} style={{ fontSize: '0.85rem', display: 'flex', gap: '0.4rem', alignItems: 'flex-start' }}>
+                      <span style={{ width: '1rem', textAlign: 'center' }}>
+                        {s.state === 'running' ? (
+                          <Loader2 className="lucide-spin" size={14} />
+                        ) : s.state === 'done' ? (
+                          '✓'
+                        ) : s.state === 'failed' ? (
+                          '✗'
+                        ) : (
+                          '–'
+                        )}
+                      </span>
+                      <span>
+                        {s.label}
+                        {s.detail && <span style={{ color: 'var(--text-secondary)' }}> — {s.detail}</span>}
+                      </span>
+                    </li>
+                  ))}
+                  {!provisionQuery.data?.steps?.length && (
+                    <li style={{ fontSize: '0.85rem', color: 'var(--text-secondary)' }}>Starting…</li>
+                  )}
+                </ul>
+                {provisionQuery.data?.status === 'failed' && (
+                  <p style={{ margin: '0.5rem 0 0 0', fontSize: '0.8rem', color: 'var(--danger-color, #d33)' }}>
+                    {provisionQuery.data.error}
+                  </p>
+                )}
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.5rem', marginTop: '1.25rem' }}>
-              <button
-                type="button"
-                className="btn"
-                style={{ background: 'transparent', border: '1px solid var(--surface-border)', color: 'var(--text-primary)' }}
-                onClick={() => setModalOpen(false)}
-                disabled={pending}
-              >
-                Cancel
-              </button>
-              <button type="button" className="btn" onClick={save} disabled={pending}>
-                {pending ? <Loader2 className="lucide-spin" size={16} /> : editingId == null ? 'Create' : 'Save'}
-              </button>
+              {provisionEnvId != null ? (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ background: 'transparent', border: '1px solid var(--surface-border)', color: 'var(--text-primary)' }}
+                  onClick={() => {
+                    setModalOpen(false);
+                    setProvisionEnvId(null);
+                    setForm(emptyForm());
+                  }}
+                  disabled={provisionQuery.data?.status === 'running' || !provisionQuery.data}
+                >
+                  Close
+                </button>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="btn"
+                    style={{ background: 'transparent', border: '1px solid var(--surface-border)', color: 'var(--text-primary)' }}
+                    onClick={() => setModalOpen(false)}
+                    disabled={pending}
+                  >
+                    Cancel
+                  </button>
+                  <button type="button" className="btn" onClick={save} disabled={pending}>
+                    {pending ? <Loader2 className="lucide-spin" size={16} /> : editingId == null ? 'Create' : 'Save'}
+                  </button>
+                </>
+              )}
             </div>
           </div>
         </div>

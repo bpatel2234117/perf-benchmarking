@@ -821,6 +821,94 @@ async def create_environment(payload: EnvironmentCreate, u=Depends(get_current_u
     return out
 
 
+# ---------------------------------------------------------------------------
+# Add Environment: HashiCorp Vault + stored BigID credential provisioning.
+# Runs in a background thread; the UI polls GET .../provision-credentials for step progress.
+# ---------------------------------------------------------------------------
+_PROVISION_JOBS: Dict[int, Dict[str, Any]] = {}
+_PROVISION_LOCK = threading.Lock()
+_PROVISION_LOG = logging.getLogger("env_provision")
+_PROVISION_ENV_FILE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".env")
+
+
+def _provision_snapshot(environment_id: int) -> Dict[str, Any]:
+    with _PROVISION_LOCK:
+        job = _PROVISION_JOBS.get(environment_id)
+        if not job:
+            return {"environment_id": environment_id, "status": "not_started", "steps": [], "error": "", "refs": {}}
+        return {
+            "environment_id": environment_id,
+            "status": job["status"],
+            "steps": [dict(s) for s in job["steps"]],
+            "error": job["error"],
+            "refs": dict(job["refs"]),
+        }
+
+
+def _run_provision_job(environment_id: int, env_row: Dict[str, Any]) -> None:
+    from bigid_auth import Get_auth_token
+    from env_credentials_setup import ensure_env_credentials, load_setup_values
+
+    def progress(label: str, state: str, detail: str = "") -> None:
+        with _PROVISION_LOCK:
+            steps = _PROVISION_JOBS[environment_id]["steps"]
+            for s in steps:
+                if s["label"] == label:
+                    s.update(state=state, detail=detail)
+                    break
+            else:
+                steps.append({"label": label, "state": state, "detail": detail})
+
+    refs: Dict[str, str] = {}
+    status, error = "done", ""
+    try:
+        base_url = str(env_row["base_url"])
+        progress("Log in to BigID environment", "running", base_url)
+        token = Get_auth_token(base_url, env_row)
+        progress("Log in to BigID environment", "done", "")
+
+        values = load_setup_values(_PROVISION_ENV_FILE)
+        refs = ensure_env_credentials(base_url, token, values, _PROVISION_LOG, progress)
+    except Exception as ex:
+        status = "failed"
+        error = str(ex)[:500]
+        _PROVISION_LOG.error("provision env=%s failed: %s", environment_id, error)
+    with _PROVISION_LOCK:
+        job = _PROVISION_JOBS[environment_id]
+        job.update(status=status, error=error, refs=refs)
+
+
+@app.post("/api/environments/{environment_id}/provision-credentials")
+async def start_provision_credentials(environment_id: int, u=Depends(get_current_user)):
+    _ensure_schema()
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT id, env_name, base_url, bigid_username, bigid_password_enc FROM test_environments WHERE id = :id"),
+            {"id": environment_id},
+        ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Environment not found")
+    env_row = {
+        "id": row[0],
+        "env_name": row[1],
+        "base_url": row[2],
+        "bigid_username": row[3],
+        "bigid_password_enc": row[4],
+    }
+    with _PROVISION_LOCK:
+        job = _PROVISION_JOBS.get(environment_id)
+        if job and job["status"] == "running":
+            return _provision_snapshot(environment_id)
+        _PROVISION_JOBS[environment_id] = {"status": "running", "steps": [], "error": "", "refs": {}}
+    threading.Thread(target=_run_provision_job, args=(environment_id, env_row), daemon=True).start()
+    return _provision_snapshot(environment_id)
+
+
+@app.get("/api/environments/{environment_id}/provision-credentials")
+async def get_provision_credentials(environment_id: int, u=Depends(get_current_user)):
+    return _provision_snapshot(environment_id)
+
+
 @app.put("/api/environments/{environment_id}", response_model=Environment)
 async def update_environment(environment_id: int, payload: EnvironmentUpdate, u=Depends(get_current_user)):
     _ensure_schema()
