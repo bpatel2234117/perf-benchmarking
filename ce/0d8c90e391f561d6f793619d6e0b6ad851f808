@@ -1,0 +1,20 @@
+bigid_auth.py
+  s_61d16052d42f6d::t_3ca500e2e3b291 49-52
+  s_61d16052d42f6d::t_bc3b6c5304079b 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ce0d8c90e391f561d6f793619d6e0b6ad851f808",
+  "prompts": {},
+  "sessions": {
+    "s_61d16052d42f6d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "381b6f25-f08e-4b90-95a7-b9c733974e01",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
