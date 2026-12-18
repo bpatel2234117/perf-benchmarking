@@ -1,0 +1,51 @@
+v2_api/tracker.py
+  s_847372268e5e7a::t_b0a4234d4e36c6 71
+scripts/ds_templates/s3.json
+  s_847372268e5e7a::t_85219b4422a463 12
+v2_api/main.py
+  s_847372268e5e7a::t_b0a4234d4e36c6 70,849-850,4164,4648,4717
+  s_847372268e5e7a::t_2c859267b03644 52
+v2_api/bigid_license.py
+  s_847372268e5e7a::t_2c859267b03644 14
+  s_847372268e5e7a::t_b0a4234d4e36c6 75
+v2_api/env_credentials_setup.py
+  s_847372268e5e7a::t_2c859267b03644 1-322
+v2_api/workflow_runner.py
+  s_847372268e5e7a::t_d52e2237ae0028 3127-3128,3134,3136,3139
+  s_847372268e5e7a::t_cde3c195516926 7053-7057
+  s_847372268e5e7a::t_ec352280ccf387 7015
+  s_847372268e5e7a::t_6a74dd8b3351a6 3125-3126,3129-3133,3135,3137-3138,3140-3151
+  s_847372268e5e7a::t_ad8f12e40326af 122,125
+  s_847372268e5e7a::t_2c859267b03644 119-120
+  s_847372268e5e7a::t_244f79cb4391ab 121,123-124,126
+  s_847372268e5e7a::t_b0a4234d4e36c6 509
+  s_847372268e5e7a::t_32d73923441a58 7016-7020
+bigid_auth.py
+  s_847372268e5e7a::t_2c859267b03644 1-2,4,6
+v2_api/scan_bigid_sync.py
+  s_847372268e5e7a::t_2c859267b03644 19
+env_credentials_setup.py
+  s_847372268e5e7a::t_2c859267b03644 1-2,4,6
+v2_api/bigid_auth.py
+  s_847372268e5e7a::t_2c859267b03644 1-280
+v2_api/scan_progress_helpers.py
+  s_847372268e5e7a::t_2c859267b03644 21
+v2_api/ai_log_fetcher.py
+  s_847372268e5e7a::t_b0a4234d4e36c6 78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "97043568beb700fe3b10711899a1c9de25e06359",
+  "prompts": {},
+  "sessions": {
+    "s_847372268e5e7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7fc7573-6149-4d39-9b33-6f04a66cd5fb",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
