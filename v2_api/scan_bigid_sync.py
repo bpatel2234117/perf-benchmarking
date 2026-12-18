@@ -16,7 +16,7 @@ import requests
 from sqlalchemy import text
 from sqlalchemy.engine import Engine
 
-from bigid_auth import Get_auth_token, _get_ssl_verify_for_url
+from v2_api.bigid_auth import Get_auth_token, _get_ssl_verify_for_url
 
 PARENT_SCANS_PATH = os.getenv("BIGID_PARENT_SCANS_API_PATH", "/api/v1/scans/parent-scans").strip() or "/api/v1/scans/parent-scans"
 INSIGHTS_PATH = os.getenv("BIGID_PARENT_SCAN_INSIGHTS_API_PATH", "/api/v1/scans/insights/parent-scans").strip() or "/api/v1/scans/insights/parent-scans"

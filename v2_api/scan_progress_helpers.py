@@ -18,7 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import ProgrammingError, SQLAlchemyError
 
-from bigid_auth import Get_auth_token
+from v2_api.bigid_auth import Get_auth_token
 
 from v2_api.scan_bigid_sync import (
     extract_scan_attributes_payload,

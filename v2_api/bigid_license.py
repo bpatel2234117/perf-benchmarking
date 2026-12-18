@@ -11,7 +11,7 @@ from typing import Any, Dict, Optional
 
 import requests
 
-from bigid_auth import Get_auth_token, _build_url, _read_dotenv_map
+from v2_api.bigid_auth import Get_auth_token, _build_url, _read_dotenv_map
 
 logger = logging.getLogger(__name__)
 
@@ -72,7 +72,7 @@ def _extract_license_summary(payload: Any) -> Dict[str, str]:
 
 def fetch_and_store_environment_license(env_row: Dict[str, Any]) -> Dict[str, Any]:
     env_id = int(env_row.get("id") or 0)
-    from bigid_auth import normalize_bigid_base_url, _get_ssl_verify_for_url
+    from v2_api.bigid_auth import normalize_bigid_base_url, _get_ssl_verify_for_url
     base_url = normalize_bigid_base_url(str(env_row.get("base_url") or ""))
     env_name = str(env_row.get("env_name") or "").strip()
 

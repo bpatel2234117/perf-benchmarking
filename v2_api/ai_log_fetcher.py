@@ -75,7 +75,7 @@ def get_db_connection_string():
     return DB_CONNECTION_STRING
 
 def get_auth_token(base_url, env_row):
-    from bigid_auth import Get_auth_token
+    from v2_api.bigid_auth import Get_auth_token
     return Get_auth_token(base_url, env_row)
 
 # Configurations

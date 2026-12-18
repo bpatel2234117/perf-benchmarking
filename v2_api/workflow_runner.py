@@ -116,7 +116,14 @@ from pg_compat import (
     sql_on_update_current_timestamp,
     sql_upsert_heartbeat,
 )
-from bigid_auth import Get_auth_token
+from v2_api.bigid_auth import Get_auth_token
+from v2_api.env_credentials_setup import (
+    ENV_KEYS as STORED_CREDENTIAL_ENV_KEYS,
+    STORED_CREDENTIALS_FLAG,
+    apply_stored_credential,
+    ensure_env_credentials,
+    stored_credentials_enabled,
+)
 
 def _sync_env_version_standalone_runner(engine, env_id: int) -> None:
     """Helper to refresh environment version from background runner context."""
@@ -499,7 +506,7 @@ def _now_utc() -> datetime:
 
 
 def normalize_base_url(base_url: str) -> str:
-    from bigid_auth import normalize_bigid_base_url
+    from v2_api.bigid_auth import normalize_bigid_base_url
     return normalize_bigid_base_url(base_url)
 
 
@@ -3113,6 +3120,33 @@ def _apply_runtime_secrets(ds_kind: str, ds_payload: Dict[str, Any], secret_vars
         root["ds_connection"] = ds_conn
         return root
     return ds_conn
+
+
+def _apply_s3_scope(cred_kind: str, file_set_type: str, ds_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """
+    S3 scope per run fixed by spec: bucket bharat-performance; folder small_files for Small Files and
+    large_files for Large Files. Other file sets and non-S3 connectors are left unchanged.
+    """
+    if _credential_kind_secret_namespace(str(cred_kind or "")) != "s3" or not isinstance(ds_payload, dict):
+        return ds_payload
+    fs = str(file_set_type or "").strip().lower()
+    if "small" in fs and "file" in fs:
+        folder = "small_files"
+    elif "large" in fs and "file" in fs:
+        folder = "large_files"
+    else:
+        return ds_payload
+    bucket = "bharat-performance"
+    target = ds_payload.get("ds_connection") if isinstance(ds_payload.get("ds_connection"), dict) else ds_payload
+    target["containerizedFilterType"] = "containerizedSpecificNameFilter"
+    target["containerizedFilter"] = {
+        "@containerizedFilterType": "containerizedSpecificNameFilter",
+        "specificNameFilters": {
+            "containerUseCase": {"useCase": "INCLUDE", "name": bucket},
+            "subContainerUseCase": {"useCase": "INCLUDE", "name": folder},
+        },
+    }
+    return ds_payload
 
 
 def _apply_runtime_flags(step: Dict[str, Any], ds_payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -6978,6 +7012,12 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         _set_env_busy(engine, env_id, run_id, False) # RELEASE
         return True
     try:
+        stored_cred_values = {k: _getenv_any([k]) for k in STORED_CREDENTIAL_ENV_KEYS}
+        use_stored_credentials = stored_credentials_enabled(_getenv_any([STORED_CREDENTIALS_FLAG]))
+        stored_cred_refs: Dict[str, str] = {}
+        if use_stored_credentials:
+            # Vault provider + SMB/S3/Postgres HashiCorp credentials; raises if a create or the Vault test fails.
+            stored_cred_refs = ensure_env_credentials(base_url, token, stored_cred_values, logger)
         # Use the DS kind directly as the .env prefix (postgres → Postgres_, s3 → S3_, smb → SMB_).
         # No mapping layer. Fall back to the template type only when ds_kind isn't a connector
         # (e.g. "file-system" CSV scenarios).
@@ -7010,6 +7050,11 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         ds_payload = json.loads(ds_payload_raw)
         # Force secrets from .env when present (even if template contains old values).
         ds_payload = _apply_runtime_secrets(cred_kind, ds_payload, secret_vars)
+        # S3 bucket/folder per file set (Small Files -> small_files, Large Files -> large_files).
+        ds_payload = _apply_s3_scope(cred_kind, str(step[6] or "").strip(), ds_payload)
+        if use_stored_credentials:
+            # Reference the stored BigID credential instead of inline username/password.
+            ds_payload = apply_stored_credential(cred_kind, ds_payload, stored_cred_refs)
         # Apply ACL/Structured flags at runtime (so one base template is enough).
         ds_payload = _apply_runtime_flags(step_dict, ds_payload)
 

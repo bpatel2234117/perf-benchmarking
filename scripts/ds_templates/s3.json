@@ -9,7 +9,7 @@
       "secret_key": ""
     },
     "resourceProperties": {
-      "resourceAddress": "{{S3_BUCKET}}"
+      "resourceAddress": "bharat-performance"
     }
   },
   "isSavedAsDraft": false

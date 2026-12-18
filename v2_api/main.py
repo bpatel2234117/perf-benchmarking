@@ -49,7 +49,7 @@ from v2_api.scan_bigid_sync import (
     sync_scan_insights,
 )
 from v2_api.tracker import sync_scan_part_records_for_scan
-from bigid_auth import Get_auth_token
+from v2_api.bigid_auth import Get_auth_token
 from v2_api.scan_progress_helpers import (
     fetch_live_classifier_hits_from_bigid,
     load_classifier_hits_from_db,
@@ -67,7 +67,7 @@ REPORTS_DIR = Path(__file__).resolve().parent.parent / "reports"
 
 
 def _normalize_env_base_url(url: Optional[str]) -> str:
-    from bigid_auth import normalize_bigid_base_url
+    from v2_api.bigid_auth import normalize_bigid_base_url
     return normalize_bigid_base_url(str(url or "").strip())
 
 
@@ -846,8 +846,8 @@ def _provision_snapshot(environment_id: int) -> Dict[str, Any]:
 
 
 def _run_provision_job(environment_id: int, env_row: Dict[str, Any]) -> None:
-    from bigid_auth import Get_auth_token
-    from env_credentials_setup import ensure_env_credentials, load_setup_values
+    from v2_api.bigid_auth import Get_auth_token
+    from v2_api.env_credentials_setup import ensure_env_credentials, load_setup_values
 
     def progress(label: str, state: str, detail: str = "") -> None:
         with _PROVISION_LOCK:
@@ -4161,7 +4161,7 @@ async def refresh_classifier_snapshots(
     """Trigger manual refresh of classifier snapshots for an environment."""
     try:
         from v2_api.tracker import sync_classifier_details_for_env_build, fetch_about, _extract_build_version_from_about_payload
-        from bigid_auth import Get_auth_token
+        from v2_api.bigid_auth import Get_auth_token
         
         with engine.connect() as conn:
             row = conn.execute(text(
@@ -4645,7 +4645,7 @@ async def get_environment_build_info(environment_id: int, token: str = Depends(o
         raise HTTPException(status_code=500, detail=str(e))
 
     try:
-        from bigid_auth import Get_auth_token as _get_token
+        from v2_api.bigid_auth import Get_auth_token as _get_token
         env_row = {
             "env_name": env_name,
             "base_url": base_url,
@@ -4714,7 +4714,7 @@ async def sync_environment_classifiers(environment_id: int, token: str = Depends
 
     # Auth
     try:
-        from bigid_auth import Get_auth_token as _get_token
+        from v2_api.bigid_auth import Get_auth_token as _get_token
         env_row = {"env_name": env_name, "base_url": base_url, "auth_module_path": auth_path,
                    "auth_function_name": auth_fn, "bigid_username": bigid_user, "bigid_password_enc": bigid_pass_enc}
         tok = _get_token(base_url, env_row)

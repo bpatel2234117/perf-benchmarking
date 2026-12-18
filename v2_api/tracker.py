@@ -68,7 +68,7 @@ except ImportError:
         sql_upsert_heartbeat,
     )
 try:
-    from bigid_auth import Get_auth_token
+    from v2_api.bigid_auth import Get_auth_token
 except ImportError:
     from v2_api.bigid_auth import Get_auth_token  # type: ignore
 try:
