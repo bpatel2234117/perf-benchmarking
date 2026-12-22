@@ -1,0 +1,33 @@
+db_config.py
+  s_e5c7fea97e1fed::t_f8b2c41972392d 10
+v2_api/seed_rbac_perms.py
+  s_e5c7fea97e1fed::t_f8b2c41972392d 4-8
+scripts/reference/OLS_Disable.postman_collection.json
+  s_e5c7fea97e1fed::t_267750f3721fc1 45
+docker-compose.ec2.yml
+  s_e5c7fea97e1fed::t_267750f3721fc1 17,33,54,73,93
+docker-compose.pg.yml
+  s_e5c7fea97e1fed::t_267750f3721fc1 9
+scripts/reference/diagnose_trend_mismatch.py
+  s_e5c7fea97e1fed::t_f8b2c41972392d 34
+docker-compose.yml
+  s_e5c7fea97e1fed::t_267750f3721fc1 18,34,54,71
+v2_api/db_config_pg.py
+  s_e5c7fea97e1fed::t_f8b2c41972392d 12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0225af9e1191a725ced927cd3f9cad2375fa98ff",
+  "prompts": {},
+  "sessions": {
+    "s_e5c7fea97e1fed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "68f00985-6fc2-495b-81dc-2a094be00508",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
