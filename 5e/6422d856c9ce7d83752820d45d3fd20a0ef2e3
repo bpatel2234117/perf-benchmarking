@@ -1,0 +1,19 @@
+v2_api/ai_log_fetcher.py
+  s_e5c7fea97e1fed::t_e80eab5a11ba6a 77-79,81,83-89,399-400,425-426
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5e6422d856c9ce7d83752820d45d3fd20a0ef2e3",
+  "prompts": {},
+  "sessions": {
+    "s_e5c7fea97e1fed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "68f00985-6fc2-495b-81dc-2a094be00508",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
