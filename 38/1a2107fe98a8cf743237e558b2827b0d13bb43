@@ -1,0 +1,21 @@
+v2_api/scan_bigid_sync.py
+  s_e5c7fea97e1fed::t_628536fae1869e 305,319,337-338
+v2_api/env_credentials_setup.py
+  s_e5c7fea97e1fed::t_938f6de8c8bb45 317-324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "381a2107fe98a8cf743237e558b2827b0d13bb43",
+  "prompts": {},
+  "sessions": {
+    "s_e5c7fea97e1fed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "68f00985-6fc2-495b-81dc-2a094be00508",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
