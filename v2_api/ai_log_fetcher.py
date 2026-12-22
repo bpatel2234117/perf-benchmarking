@@ -74,9 +74,19 @@ def get_db_connection_string():
     from db_config_pg import DB_CONNECTION_STRING
     return DB_CONNECTION_STRING
 
+_LOG_TOKEN_CACHE: dict = {}
+LOG_TOKEN_TTL_SECONDS = 300
+
 def get_auth_token(base_url, env_row):
+    # Log in once per environment and reuse the session token for API calls, as the tracker does.
     from v2_api.bigid_auth import Get_auth_token
-    return Get_auth_token(base_url, env_row)
+    key = str(base_url or '').strip().rstrip('/')
+    cached = _LOG_TOKEN_CACHE.get(key)
+    if cached and time.time() - cached[1] < LOG_TOKEN_TTL_SECONDS:
+        return cached[0]
+    tok = Get_auth_token(base_url, env_row)
+    _LOG_TOKEN_CACHE[key] = (tok, time.time())
+    return tok
 
 # Configurations
 FETCH_INTERVAL_MINUTES = int(os.getenv("SCANNER_LOG_FETCH_MINUTES", "5"))
@@ -386,7 +396,8 @@ def write_heartbeat(engine, status="ok", message=""):
 def get_active_environments(engine):
     """Environments with at least one non-terminal (running) parent scan — only these are processed."""
     query = """
-        SELECT DISTINCT t.id, t.env_name, t.base_url, sp.scan_id, sp.started_at, sp.completed_at, sp.scan_status
+        SELECT DISTINCT t.id, t.env_name, t.base_url, sp.scan_id, sp.started_at, sp.completed_at, sp.scan_status,
+               t.bigid_username, t.bigid_password_enc
         FROM test_environments t
         JOIN scan_parents sp ON sp.environment_id = t.id
         WHERE t.is_active = TRUE
@@ -411,6 +422,8 @@ def get_active_environments(engine):
                     "scan_start_time": row[4],
                     "scan_end_time": row[5],
                     "scan_status": status,
+                    "bigid_username": row[7],
+                    "bigid_password_enc": row[8],
                 }
             )
         return out
