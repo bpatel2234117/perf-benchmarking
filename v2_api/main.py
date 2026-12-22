@@ -1280,7 +1280,8 @@ async def get_small_files_trend_data(
                         b.throughput_scanner_files_hr::double precision AS throughput_scanner_files_hr,
                         b.throughput_thread_files_hr::double precision AS throughput_thread_files_hr,
                         b.total_catalog_items::bigint AS total_catalog_items,
-                        COALESCE(b.is_release, FALSE) AS is_release
+                        COALESCE(b.is_release, FALSE) AS is_release,
+                        COALESCE(cfg.is_acl, FALSE) AS is_acl
                     FROM benchmarks b
                     INNER JOIN recent_build_ids rbi ON b.build_id = rbi.build_pk
                     LEFT JOIN builds bv ON b.build_id = bv.id
@@ -1317,6 +1318,7 @@ async def get_small_files_trend_data(
                     "throughput_thread_files_hr": r[15],
                     "total_catalog_items": r[16],
                     "is_release": bool(r[17]) if len(r) > 17 else False,
+                    "is_acl": bool(r[18]) if len(r) > 18 else False,
                 }
             )
         return {
@@ -5181,6 +5183,101 @@ async def test_ds_connection(environment_id: int, broadcast_event: str, payload:
         return out
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+# ---------------------------------------------------------------------------
+# Admin: Benchmark Data page (AdminBenchmarkDataPage.tsx)
+# ---------------------------------------------------------------------------
+@app.get("/api/admin/benchmark-runs")
+async def admin_list_benchmark_runs(
+    limit: int = Query(5000, ge=1, le=20000),
+    include_inactive: bool = Query(False),
+    u: dict = Depends(get_current_user),
+):
+    if u["role"] != "Admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    where = "" if include_inactive else "WHERE COALESCE(b.is_active, TRUE) = TRUE"
+    try:
+        with engine.connect() as conn:
+            res = conn.execute(text(f"""
+                SELECT b.id,
+                       COALESCE(bv.version::text, '') AS build_version,
+                       SPLIT_PART(COALESCE(bv.version::text, ''), '.', 1) AS major_build,
+                       dst.name AS data_source_type,
+                       fst.name AS file_set_type,
+                       b.scan_type,
+                       COALESCE(cfg.is_acl, FALSE) AS is_acl,
+                       COALESCE(cfg.is_feature_flags, FALSE) AS is_feature_flags,
+                       sp.scan_name,
+                       COALESCE(b.is_active, TRUE) AS is_active,
+                       b.total_scan_hours::double precision,
+                       fst.total_files,
+                       fst.total_size_gb::double precision,
+                       b.throughput_cluster_gb_hr::double precision,
+                       b.throughput_cluster_files_hr::double precision,
+                       b.throughput_scanner_gb_hr::double precision,
+                       b.throughput_scanner_files_hr::double precision,
+                       b.throughput_thread_gb_hr::double precision,
+                       b.throughput_thread_files_hr::double precision
+                FROM benchmarks b
+                LEFT JOIN builds bv ON bv.id = b.build_id
+                LEFT JOIN data_source_types dst ON dst.id = b.data_source_type_id
+                LEFT JOIN file_set_types fst ON fst.id = b.file_set_type_id
+                LEFT JOIN configurations cfg ON cfg.id = b.config_id
+                LEFT JOIN LATERAL (
+                    SELECT s.scan_name FROM scan_parents s
+                    WHERE s.scan_id = b.scan_id ORDER BY s.id DESC LIMIT 1
+                ) sp ON TRUE
+                {where}
+                ORDER BY b.id DESC
+                LIMIT :limit
+            """), {"limit": limit}).mappings().fetchall()
+        rows = []
+        for r in res:
+            d = dict(r)
+            d["source"] = "benchmarks"
+            d["build_version"] = (d.get("build_version") or "").strip() or "unknown"
+            d["is_acl"] = bool(d["is_acl"])
+            d["is_feature_flags"] = bool(d["is_feature_flags"])
+            d["is_active"] = bool(d["is_active"])
+            if d.get("total_files") is not None:
+                d["total_files"] = int(d["total_files"])
+            rows.append(d)
+        return {"rows": rows}
+    except SQLAlchemyError as e:
+        logger.exception("admin_list_benchmark_runs failed")
+        raise HTTPException(status_code=500, detail="Failed to load benchmark runs") from e
+
+
+@app.post("/api/admin/benchmark-runs/{run_id}/active")
+async def admin_set_benchmark_run_active(
+    run_id: int,
+    payload: Dict[str, Any] = Body(...),
+    u: dict = Depends(get_current_user),
+):
+    if u["role"] != "Admin":
+        raise HTTPException(status_code=403, detail="Admin only")
+    active = bool(payload.get("active"))
+    try:
+        with engine.begin() as conn:
+            row = conn.execute(text("""
+                UPDATE benchmarks b SET is_active = :a, updated_at = CURRENT_TIMESTAMP
+                WHERE b.id = :id
+                RETURNING (SELECT SPLIT_PART(bv.version::text, '.', 1) FROM builds bv WHERE bv.id = b.build_id)
+            """), {"a": active, "id": run_id}).fetchone()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Benchmark run not found")
+        major = (row[0] or "").strip()
+        if major:
+            try:
+                from v2_api.benchmark_averages import recalculate_build_major_averages
+                recalculate_build_major_averages(engine, major)
+            except Exception:
+                logger.exception("recalculate_build_major_averages failed for major=%s", major)
+        return {"ok": True, "id": run_id, "is_active": active}
+    except SQLAlchemyError as e:
+        logger.exception("admin_set_benchmark_run_active failed")
+        raise HTTPException(status_code=500, detail="Failed to update benchmark run") from e
+
 
 if __name__ == "__main__":
     import uvicorn
