@@ -1,0 +1,19 @@
+v2_api/main.py
+  s_e5c7fea97e1fed::t_e9ee3c2c019202 1283-1284,1321,5187-5281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "048efb19c03d37e2bde61812434839dcb580f692",
+  "prompts": {},
+  "sessions": {
+    "s_e5c7fea97e1fed": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "68f00985-6fc2-495b-81dc-2a094be00508",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
