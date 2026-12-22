@@ -1,0 +1,56 @@
+v2_api/workflow_runner.py
+  s_847372268e5e7a::t_2e92cbed5f5c70 3137-3156
+  s_847372268e5e7a::t_d18f4c1537060f 7057-7058,7093-7094
+  s_af29c661121206::t_bc993060f098ee 5345-5346,5412-5418
+  s_af29c661121206::t_cebe6514556227 1561-1573,1598-1601,5344,5406-5411
+  s_af29c661121206::t_6c49a38383155c 3157-3158,5419
+v2_api/schema_bootstrap.py
+  s_847372268e5e7a::t_d4b56a2a7a8267 17-28
+  s_847372268e5e7a::t_546ff1fa3210f3 60
+v2_api/env_credentials_setup.py
+  s_847372268e5e7a::t_58e904e6cb0fdc 162-168,170-208,210,214,222-224,238-241,243-244,246,248-249,275
+v2_api/bigid_auth.py
+  s_af29c661121206::t_64d7d7229ff0e3 137-139,141,145-153,157-175
+  s_af29c661121206::t_060cf7b032b57c 195
+workflow_runner.py
+  s_847372268e5e7a::t_d18f4c1537060f 3941-3942,3972-3973
+  s_847372268e5e7a::t_a831c00ec3fbdc 2059-2080
+v2_frontend/src/pages/Environments.tsx
+  s_847372268e5e7a::t_39745e237004b2 197-198
+v2_api/tracker.py
+  s_af29c661121206::t_c8de2f2a8e0db5 4115-4132,4257-4259,4261,4527-4528,4537-4544,4553-4556,4558-4561,4571-4578,4580
+  s_af29c661121206::t_59ca24faf6670f 1109,3515-3516,3550-3551
+v2_api/main.py
+  s_847372268e5e7a::t_0f0cc6b06bacf4 13,822,891-898,904,911,935-938
+  s_847372268e5e7a::t_bdafcdb3ff3b3e 901
+  s_847372268e5e7a::t_9197d5551948fa 871,900
+  s_847372268e5e7a::t_3a8e9195247ddb 850-868
+  s_847372268e5e7a::t_d94e6ee1f9fc6d 939-940
+v2_api/db_config_pg.py
+  s_af29c661121206::t_637c4d508f326d 2
+  s_af29c661121206::t_ba45e4ddd0328c 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b0596ae925267f8b1da84ca3ceffec6705e13de9",
+  "prompts": {},
+  "sessions": {
+    "s_847372268e5e7a": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "e7fc7573-6149-4d39-9b33-6f04a66cd5fb",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    },
+    "s_af29c661121206": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "05289b1e-3582-48c8-82a6-f0b29730f5bc",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
