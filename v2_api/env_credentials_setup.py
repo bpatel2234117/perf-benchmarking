@@ -314,6 +314,14 @@ def apply_stored_credential(cred_kind: str, ds_payload: Dict[str, Any], refs: Di
     # Drop inline login values at the connection level too (e.g. Postgres template top-level username/password).
     for inline_key in ("username", "password", "password_enc", "secret_key", "secret_key_enc", "accessKey"):
         target.pop(inline_key, None)
+    if _CRED_KIND_TO_STORED.get(str(cred_kind or "").strip().lower()) == "postgres":
+        # Shape the BigID UI sends for a HashiCorp-backed Postgres DS (authStrategy "credentials",
+        # top-level credential_id, is_credential true).
+        target.pop("authenticationProperties", None)
+        target["authStrategy"] = "credentials"
+        target["is_credential"] = True
+        target["credential_id"] = cred_id
+        return ds_payload
     target["authStrategy"] = "bigIDCredentialAuthentication"
     target["authenticationProperties"] = {
         "@authenticationType": "bigIDCredentialAuthentication",

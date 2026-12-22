@@ -302,7 +302,7 @@ def load_environment_for_scan_id(engine: Engine, scan_id: str) -> Optional[Dict[
         row = conn.execute(
             text(
                 """
-                SELECT te.id, te.env_name, te.base_url, te.auth_module_path, te.auth_function_name
+                SELECT te.id, te.env_name, te.base_url, te.auth_module_path, te.auth_function_name, te.bigid_username, te.bigid_password_enc
                 FROM scan_parents sp
                 JOIN test_environments te ON te.id = sp.environment_id
                 WHERE sp.scan_id = :sid
@@ -316,7 +316,7 @@ def load_environment_for_scan_id(engine: Engine, scan_id: str) -> Optional[Dict[
             row = conn.execute(
                 text(
                     """
-                    SELECT te.id, te.env_name, te.base_url, te.auth_module_path, te.auth_function_name
+                    SELECT te.id, te.env_name, te.base_url, te.auth_module_path, te.auth_function_name, te.bigid_username, te.bigid_password_enc
                     FROM workflow_steps ws
                     JOIN test_environments te ON te.id = ws.environment_id
                     WHERE ws.scan_id = :sid AND ws.environment_id IS NOT NULL
@@ -334,6 +334,8 @@ def load_environment_for_scan_id(engine: Engine, scan_id: str) -> Optional[Dict[
         "base_url": row[2],
         "auth_module_path": row[3],
         "auth_function_name": row[4],
+        "bigid_username": row[5],
+        "bigid_password_enc": row[6],
     }
 
 
