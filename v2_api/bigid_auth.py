@@ -134,68 +134,45 @@ def _env_keys_for_environment(env_name):
 
 def get_saved_environment_credentials(env_name):
     """
-    Returns credentials configured specifically for this env name.
-    If not present, returns default credentials.
+    Legacy helper for the Streamlit form. Credentials are stored only in the DB
+    (test_environments.bigid_username / bigid_password_enc, set from the Environments page),
+    so this no longer reads .env and returns blanks.
     """
-    user_key, pass_key = _env_keys_for_environment(env_name)
-    dotenv_map = _read_dotenv_map()
-    username = ""
-    password = ""
-    if user_key:
-        username = os.getenv(user_key, "") or dotenv_map.get(user_key, "")
-    if pass_key:
-        password = os.getenv(pass_key, "") or dotenv_map.get(pass_key, "")
-    if not username:
-        username = "bigid"
-    if not password:
-        password = "bigid111"
-    return username, password
+    return "", ""
 
 
 def save_environment_credentials(env_name, username, password):
-    user_key, pass_key = _env_keys_for_environment(env_name)
-    if not user_key or not pass_key:
-        return
-    u = str(username or "").strip() or "bigid"
-    p = str(password or "").strip() or "bigid111"
-    _upsert_dotenv_values({user_key: u, pass_key: p})
-    # Make them available immediately for current process
-    os.environ[user_key] = u
-    os.environ[pass_key] = p
+    """
+    Credentials are no longer written to .env. Set them on the Environments page (saved to the DB).
+    Blank values are a no-op; typed values raise so the caller shows an error instead of dropping them.
+    """
+    if str(username or "").strip() or str(password or "").strip():
+        raise RuntimeError(
+            "BigID credentials are stored in the database only. "
+            "Set the username/password for this environment on the Environments page."
+        )
 
 
 def _resolve_credentials(env_name, env_row=None):
-    # 1) DB-stored encrypted credentials (highest priority)
-    if isinstance(env_row, dict):
-        db_user = str(env_row.get("bigid_username") or "").strip()
-        db_pass_enc = str(env_row.get("bigid_password_enc") or "").strip()
-        if db_user and db_pass_enc:
-            try:
-                from v2_api.credentials_crypto import decrypt_password
-                db_pass = decrypt_password(db_pass_enc)
-                if db_pass:
-                    return db_user, db_pass, "db_encrypted"
-            except Exception:
-                pass
-
-    dotenv_map = _read_dotenv_map()
-    user_key, pass_key = _env_keys_for_environment(env_name)
-
-    # 2) Env-specific creds from .env / os.environ
-    if user_key and pass_key:
-        u = os.getenv(user_key, "") or dotenv_map.get(user_key, "")
-        p = os.getenv(pass_key, "") or dotenv_map.get(pass_key, "")
-        if u and p:
-            return u, p, f"env_specific:{_sanitize_env_name(env_name)}"
-
-    # 3) Global auth env vars
-    u = os.getenv("BIGID_AUTH_USERNAME", os.getenv("BIGID_USERNAME", "")).strip()
-    p = os.getenv("BIGID_AUTH_PASSWORD", os.getenv("BIGID_PASSWORD", "")).strip()
-    if u and p:
-        return u, p, "global_env"
-
-    # 4) Default credentials
-    return "bigid", "bigid111", "default"
+    """
+    DB-only: the username and encrypted password saved on the environment row.
+    No .env lookup, no shared/global account, no hardcoded default.
+    """
+    db_user = str((env_row or {}).get("bigid_username") or "").strip() if isinstance(env_row, dict) else ""
+    db_pass_enc = str((env_row or {}).get("bigid_password_enc") or "").strip() if isinstance(env_row, dict) else ""
+    if not (db_user and db_pass_enc):
+        raise RuntimeError(
+            f"No BigID credentials saved in the database for environment '{env_name or '?'}'. "
+            f"Set the username/password on the Environments page."
+        )
+    try:
+        from v2_api.credentials_crypto import decrypt_password
+        db_pass = decrypt_password(db_pass_enc)
+    except Exception as ex:
+        raise RuntimeError(f"Could not decrypt the saved BigID password for environment '{env_name or '?'}': {ex}")
+    if not db_pass:
+        raise RuntimeError(f"Saved BigID password for environment '{env_name or '?'}' is empty.")
+    return db_user, db_pass, "db_encrypted"
 
 
 def _get_ssl_verify_for_url(url: str) -> bool:
@@ -215,18 +192,12 @@ def _get_ssl_verify_for_url(url: str) -> bool:
 def Get_auth_token(base_url, _env_row=None):
     """
     Project-local auth function used by dashboard.
-    Priority:
-    1) BIGID_AUTH_TOKEN
-    2) Login API with BIGID_AUTH_USERNAME/BIGID_AUTH_PASSWORD
+    Credentials come only from the environment's DB record (bigid_username / bigid_password_enc).
 
     Supports both HTTP and HTTPS:
     - HTTP: standard requests
     - HTTPS: respects BIGID_SSL_VERIFY env var for self-signed certificates
     """
-    static_token = os.getenv("BIGID_AUTH_TOKEN", "").strip()
-    if static_token:
-        return static_token
-
     env_name = ""
     if isinstance(_env_row, dict):
         env_name = str(_env_row.get("env_name") or "").strip()

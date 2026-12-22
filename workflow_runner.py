@@ -60,11 +60,7 @@ from benchmark_scenario_normalizer import canonical_benchmark_fields
 from benchmark_db import is_postgresql_engine, resolve_benchmark_database_url
 from bigid_auth import Get_auth_token
 from env_credentials_setup import (
-    ENV_KEYS as STORED_CREDENTIAL_ENV_KEYS,
-    STORED_CREDENTIALS_FLAG,
     apply_stored_credential,
-    ensure_env_credentials,
-    stored_credentials_enabled,
 )
 
 def _sync_env_version_standalone_runner(env_id: int) -> None:
@@ -2060,6 +2056,28 @@ def _apply_runtime_secrets(ds_kind: str, ds_payload: Dict[str, Any], secret_vars
     return ds_conn
 
 
+_ENV_CREDENTIAL_KIND_TO_REF = {"smb": "SMB_CREDENTIAL_ID", "s3": "S3_CREDENTIAL_ID", "postgres": "POSTGRES_CREDENTIAL_ID"}
+
+
+def _load_environment_credential_refs(engine, env_id) -> Dict[str, str]:
+    """
+    BigID HashiCorp credential IDs saved for this environment (environment_credentials, written by
+    Add Environment). Missing kinds are absent from the map; apply_stored_credential fails the step for them.
+    """
+    if env_id is None:
+        return {}
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT kind, credential_id FROM environment_credentials WHERE environment_id = :eid"),
+            {"eid": int(env_id)},
+        ).fetchall()
+    return {
+        _ENV_CREDENTIAL_KIND_TO_REF[str(kind)]: str(cid)
+        for kind, cid in rows
+        if str(kind) in _ENV_CREDENTIAL_KIND_TO_REF and str(cid or "").strip()
+    }
+
+
 def _apply_s3_scope(cred_kind: str, file_set_type: str, ds_payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     S3 scope per run: bucket from S3_BUCKET (default bharat-performance); folder from the file set
@@ -3920,12 +3938,8 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         _set_env_busy(engine, env_id, run_id, False) # RELEASE
         return True
     try:
-        stored_cred_values = {k: _getenv_any([k]) for k in STORED_CREDENTIAL_ENV_KEYS}
-        use_stored_credentials = stored_credentials_enabled(_getenv_any([STORED_CREDENTIALS_FLAG]))
-        stored_cred_refs: Dict[str, str] = {}
-        if use_stored_credentials:
-            # Vault provider + SMB/S3/Postgres HashiCorp credentials; raises if a create or the Vault test fails.
-            stored_cred_refs = ensure_env_credentials(base_url, token, stored_cred_values, logger)
+        # DS creation always uses the HashiCorp credentials recorded for this environment (no inline fallback).
+        stored_cred_refs = _load_environment_credential_refs(engine, env_id)
         cred_kind = credential_kind_from_ds_template(ds_tpl, step_dict)
         secret_vars = resolve_secret_vars(cred_kind)
         scanner_group = resolve_default_scanner_group(engine, int(env_id) if env_id is not None else None)
@@ -3955,9 +3969,8 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         ds_payload = _apply_runtime_secrets(cred_kind, ds_payload, secret_vars)
         # S3 bucket/folder per file set (Small Files -> small_files, Large Files -> large_files).
         ds_payload = _apply_s3_scope(cred_kind, str(step[6] or "").strip(), ds_payload)
-        if use_stored_credentials:
-            # Reference the stored BigID credential instead of inline username/password.
-            ds_payload = apply_stored_credential(cred_kind, ds_payload, stored_cred_refs)
+        # Reference the stored BigID credential instead of inline username/password.
+        ds_payload = apply_stored_credential(cred_kind, ds_payload, stored_cred_refs)
         # Apply ACL/Structured flags at runtime (so one base template is enough).
         ds_payload = _apply_runtime_flags(step_dict, ds_payload)
 

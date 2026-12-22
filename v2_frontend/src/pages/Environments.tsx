@@ -154,20 +154,6 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
     refetchInterval: (q) => (q.state.data?.status === 'running' ? 1000 : false),
   });
 
-  const provisionMut = useMutation({
-    mutationFn: async (envId: number) => {
-      const res = await axios.post<ProvisionJob>(
-        `${API_BASE}/api/environments/${envId}/provision-credentials`,
-        {},
-        authConfig
-      );
-      return res.data;
-    },
-    onSuccess: (job, envId) => {
-      queryClient.setQueryData(['provision-credentials', envId], job);
-    },
-    onError: (e) => setBanner({ kind: 'err', text: `Credential setup could not start: ${errDetail(e)}` }),
-  });
 
   // When provisioning finishes: close the modal on success, or keep it open showing the error on failure.
   React.useEffect(() => {
@@ -208,9 +194,8 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
     },
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({ queryKey: ['environments'] });
-      // 1. Version and classifier sync first (needs BigID reachable).
-      await syncVersionForEnv(created.id, created.env_name);
-      // 2. Then Vault and credentials; the modal stays open and shows each step.
+      // The server runs every registration step (version, classifiers, Vault, credentials)
+      // as part of the create request; this modal only shows its progress.
       setProvisionEnvName(created.env_name);
       setProvisionLicenseNote(
         created.license_sync_ok === false
@@ -218,7 +203,6 @@ const Environments: React.FC<EnvironmentsProps> = ({ token }) => {
           : ''
       );
       setProvisionEnvId(created.id);
-      provisionMut.mutate(created.id);
     },
     onError: (e) => setBanner({ kind: 'err', text: errDetail(e) }),
   });

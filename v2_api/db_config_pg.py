@@ -1,4 +1,5 @@
 import os
+from urllib.parse import quote_plus
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -13,7 +14,7 @@ DB_CONFIG = {
 }
 
 # Postgres Connection String
-DB_CONNECTION_STRING = f"postgresql+psycopg2://{DB_CONFIG['user']}:{DB_CONFIG['password']}@{DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['database']}"
+DB_CONNECTION_STRING = f"postgresql+psycopg2://{quote_plus(DB_CONFIG['user'])}:{quote_plus(DB_CONFIG['password'])}@{DB_CONFIG['host']}:{DB_CONFIG['port']}/{DB_CONFIG['database']}"
 
 # Normalized DDL Statements for PostgreSQL
 DDL_STATEMENTS = {

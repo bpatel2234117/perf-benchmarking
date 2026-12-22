@@ -118,11 +118,7 @@ from pg_compat import (
 )
 from v2_api.bigid_auth import Get_auth_token
 from v2_api.env_credentials_setup import (
-    ENV_KEYS as STORED_CREDENTIAL_ENV_KEYS,
-    STORED_CREDENTIALS_FLAG,
     apply_stored_credential,
-    ensure_env_credentials,
-    stored_credentials_enabled,
 )
 
 def _sync_env_version_standalone_runner(engine, env_id: int) -> None:
@@ -1562,6 +1558,19 @@ def _check_no_other_action_running(engine, run_id: int) -> bool:
         return True  # Fail open: if check fails, allow proceeding
 
 
+def _build_version_from_about_payload(about: Dict[str, Any]) -> str:
+    """Build version from a /about response (same keys as resolve_env_build_version)."""
+    keys = ["releaseVersion", "coreVersion", "version", "buildVersion", "release", "tag", "build"]
+    if not isinstance(about, dict):
+        return ""
+    for src in (about, about.get("data") if isinstance(about.get("data"), dict) else {}):
+        for k in keys:
+            v = src.get(k)
+            if isinstance(v, str) and v.strip():
+                return v.strip()
+    return ""
+
+
 def _preflight_check_env_connectivity(engine, env_id: int, logger) -> Tuple[bool, str]:
     """
     BUG FIX 4.1: Pre-flight connectivity check at workflow start.
@@ -1586,7 +1595,10 @@ def _preflight_check_env_connectivity(engine, env_id: int, logger) -> Tuple[bool
             about = fetch_about(base_url, token)
             if not about:
                 return False, f"env_id {env_id} /api/v1/about returned empty response"
-            logger.info(f"preflight_check: env_id={env_id} connectivity OK")
+            bv = _build_version_from_about_payload(about)
+            if bv:
+                _update_env_version_in_db(engine, env_id, bv)
+            logger.info(f"preflight_check: env_id={env_id} connectivity OK version={bv or 'unknown'}")
             return True, "ok"
         except Exception as ex:
             return False, f"env_id {env_id} /api/v1/about failed: {ex}"
@@ -3120,6 +3132,28 @@ def _apply_runtime_secrets(ds_kind: str, ds_payload: Dict[str, Any], secret_vars
         root["ds_connection"] = ds_conn
         return root
     return ds_conn
+
+
+_ENV_CREDENTIAL_KIND_TO_REF = {"smb": "SMB_CREDENTIAL_ID", "s3": "S3_CREDENTIAL_ID", "postgres": "POSTGRES_CREDENTIAL_ID"}
+
+
+def _load_environment_credential_refs(engine, env_id) -> Dict[str, str]:
+    """
+    BigID HashiCorp credential IDs saved for this environment (environment_credentials, written by
+    Add Environment). Missing kinds are absent from the map; apply_stored_credential fails the step for them.
+    """
+    if env_id is None:
+        return {}
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text("SELECT kind, credential_id FROM environment_credentials WHERE environment_id = :eid"),
+            {"eid": int(env_id)},
+        ).fetchall()
+    return {
+        _ENV_CREDENTIAL_KIND_TO_REF[str(kind)]: str(cid)
+        for kind, cid in rows
+        if str(kind) in _ENV_CREDENTIAL_KIND_TO_REF and str(cid or "").strip()
+    }
 
 
 def _apply_s3_scope(cred_kind: str, file_set_type: str, ds_payload: Dict[str, Any]) -> Dict[str, Any]:
@@ -5307,6 +5341,9 @@ def _repair_stuck_workflow_steps(engine, log: Any = None) -> None:
                 pass
 
 
+_PREFLIGHT_DONE_RUN_IDS: set = set()  # runs whose one-time preflight (/about) already ran
+
+
 def run_once(engine, *, quiet: bool = False) -> bool:
     """
     One scheduler tick: reconcile scans, then dispatch up to WORKFLOW_MAX_CONCURRENT_SCANS
@@ -5323,15 +5360,6 @@ def run_once(engine, *, quiet: bool = False) -> bool:
         set_runner_heartbeat(engine, status="idle", message=lock_msg, started=False)
         return False
     now = _now_utc()
-    
-    # BUG FIX 4.1: Pre-flight connectivity check for workflow pool environments
-    try:
-        pflight_ok, pflight_errors = _preflight_check_workflow_pool(engine, logger)
-        if pflight_errors:
-            for err in pflight_errors:
-                logger.warning(f"preflight_check: {err}")
-    except Exception as ex:
-        logger.warning(f"preflight_check exception (non-blocking): {ex}")
     
     # BUG FIX 4.2: Check/apply licenses at workflow start (not per-step) to reduce API spam
     try:
@@ -5374,6 +5402,20 @@ def run_once(engine, *, quiet: bool = False) -> bool:
             pass
         set_runner_heartbeat(engine, status="idle", message="no running workflows", started=False)
         return False
+
+    # BUG FIX 4.1: Pre-flight connectivity + version check (BigID /about) for workflow pool environments.
+    # Runs ONCE per workflow run start (not every tick) so the env version is current when a run begins.
+    global _PREFLIGHT_DONE_RUN_IDS
+    _pf_new_runs = {int(rr[0]) for rr in run_rows} - _PREFLIGHT_DONE_RUN_IDS
+    if _pf_new_runs:
+        _PREFLIGHT_DONE_RUN_IDS |= _pf_new_runs
+        try:
+            pflight_ok, pflight_errors = _preflight_check_workflow_pool(engine, logger)
+            if pflight_errors:
+                for err in pflight_errors:
+                    logger.warning(f"preflight_check: {err}")
+        except Exception as ex:
+            logger.warning(f"preflight_check exception (non-blocking): {ex}")
 
     # Failed runs with non-terminal enabled steps still need the runner (otherwise steps stay stuck forever).
     for rr0 in run_rows:
@@ -7012,12 +7054,8 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         _set_env_busy(engine, env_id, run_id, False) # RELEASE
         return True
     try:
-        stored_cred_values = {k: _getenv_any([k]) for k in STORED_CREDENTIAL_ENV_KEYS}
-        use_stored_credentials = stored_credentials_enabled(_getenv_any([STORED_CREDENTIALS_FLAG]))
-        stored_cred_refs: Dict[str, str] = {}
-        if use_stored_credentials:
-            # Vault provider + SMB/S3/Postgres HashiCorp credentials; raises if a create or the Vault test fails.
-            stored_cred_refs = ensure_env_credentials(base_url, token, stored_cred_values, logger)
+        # DS creation always uses the HashiCorp credentials recorded for this environment (no inline fallback).
+        stored_cred_refs = _load_environment_credential_refs(engine, env_id)
         # Use the DS kind directly as the .env prefix (postgres → Postgres_, s3 → S3_, smb → SMB_).
         # No mapping layer. Fall back to the template type only when ds_kind isn't a connector
         # (e.g. "file-system" CSV scenarios).
@@ -7052,9 +7090,8 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         ds_payload = _apply_runtime_secrets(cred_kind, ds_payload, secret_vars)
         # S3 bucket/folder per file set (Small Files -> small_files, Large Files -> large_files).
         ds_payload = _apply_s3_scope(cred_kind, str(step[6] or "").strip(), ds_payload)
-        if use_stored_credentials:
-            # Reference the stored BigID credential instead of inline username/password.
-            ds_payload = apply_stored_credential(cred_kind, ds_payload, stored_cred_refs)
+        # Reference the stored BigID credential instead of inline username/password.
+        ds_payload = apply_stored_credential(cred_kind, ds_payload, stored_cred_refs)
         # Apply ACL/Structured flags at runtime (so one base template is enough).
         ds_payload = _apply_runtime_flags(step_dict, ds_payload)
 

@@ -14,6 +14,18 @@ _APPLIED = False
 # tables must be created here too (CREATE TABLE IF NOT EXISTS is idempotent).
 _NEW_TABLES = ("build_major_averages", "benchmark_runs")
 
+# Per-environment BigID HashiCorp credential IDs entered on Add Environment (SMB / Postgres / S3).
+# The workflow runner reads these for the environment it runs a step on.
+_ENV_CREDENTIALS_DDL = """
+CREATE TABLE IF NOT EXISTS environment_credentials (
+    environment_id INTEGER NOT NULL,
+    kind VARCHAR(32) NOT NULL,
+    credential_id VARCHAR(255) NOT NULL,
+    updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (environment_id, kind)
+)
+"""
+
 # Indexes for the Logs page search/filter. Leading-wildcard ILIKE ('%term%') over the
 # large error_context / ai_analysis text columns can't use a btree index and forces a
 # full-table scan — the cause of multi-minute /api/logs/errors searches. pg_trgm GIN
@@ -45,6 +57,7 @@ def apply_schema_migrations(engine: Engine, *, force: bool = False, run_backfill
             ddl = DDL_STATEMENTS.get(table_name)
             if ddl:
                 conn.execute(text(ddl))
+        conn.execute(text(_ENV_CREDENTIALS_DDL))
         for stmt in COLUMN_ADDS:
             conn.execute(text(stmt))
     if run_backfill:

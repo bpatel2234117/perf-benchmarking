@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 import json
 import os
 import hashlib
+import asyncio
 import threading
 from pathlib import Path
 import logging
@@ -818,6 +819,7 @@ async def create_environment(payload: EnvironmentCreate, u=Depends(get_current_u
         "include_in_workflow_runs": bool(row[7]) if row[7] is not None else True,
     }
     out.update(_license_fields_for_response(int(row[0])))
+    _start_provision_job(int(row[0]))
     return out
 
 
@@ -845,9 +847,28 @@ def _provision_snapshot(environment_id: int) -> Dict[str, Any]:
         }
 
 
+_CREDENTIAL_REF_TO_KIND = {"SMB_CREDENTIAL_ID": "smb", "POSTGRES_CREDENTIAL_ID": "postgres", "S3_CREDENTIAL_ID": "s3"}
+
+
+def _save_environment_credentials(environment_id: int, refs: Dict[str, str]) -> None:
+    with engine.begin() as conn:
+        for ref_key, kind in _CREDENTIAL_REF_TO_KIND.items():
+            cid = str(refs.get(ref_key) or "").strip()
+            if not cid:
+                continue
+            conn.execute(
+                text(
+                    "INSERT INTO environment_credentials (environment_id, kind, credential_id, updated_at) "
+                    "VALUES (:eid, :kind, :cid, CURRENT_TIMESTAMP) "
+                    "ON CONFLICT (environment_id, kind) DO UPDATE SET credential_id = EXCLUDED.credential_id, updated_at = CURRENT_TIMESTAMP"
+                ),
+                {"eid": environment_id, "kind": kind, "cid": cid},
+            )
+
+
 def _run_provision_job(environment_id: int, env_row: Dict[str, Any]) -> None:
     from v2_api.bigid_auth import Get_auth_token
-    from v2_api.env_credentials_setup import ensure_env_credentials, load_setup_values
+    from v2_api.env_credentials_setup import load_setup_values, provision_env_credentials
 
     def progress(label: str, state: str, detail: str = "") -> None:
         with _PROVISION_LOCK:
@@ -867,20 +888,27 @@ def _run_provision_job(environment_id: int, env_row: Dict[str, Any]) -> None:
         token = Get_auth_token(base_url, env_row)
         progress("Log in to BigID environment", "done", "")
 
+        progress("Read BigID build version", "running", "")
+        build = asyncio.run(get_environment_build_info(environment_id, token=""))
+        progress("Read BigID build version", "done", str(build.get("build_version") or ""))
+
+        progress("Sync classifiers", "running", "")
+        cls = asyncio.run(sync_environment_classifiers(environment_id, token=""))
+        progress("Sync classifiers", "done", f"{int(cls.get('classifier_count') or 0)} classifiers")
+
         values = load_setup_values(_PROVISION_ENV_FILE)
-        refs = ensure_env_credentials(base_url, token, values, _PROVISION_LOG, progress)
+        refs = provision_env_credentials(base_url, token, values, _PROVISION_LOG, progress)
+        _save_environment_credentials(environment_id, refs)
     except Exception as ex:
         status = "failed"
-        error = str(ex)[:500]
+        error = str(getattr(ex, "detail", None) or ex)[:500]
         _PROVISION_LOG.error("provision env=%s failed: %s", environment_id, error)
     with _PROVISION_LOCK:
         job = _PROVISION_JOBS[environment_id]
         job.update(status=status, error=error, refs=refs)
 
 
-@app.post("/api/environments/{environment_id}/provision-credentials")
-async def start_provision_credentials(environment_id: int, u=Depends(get_current_user)):
-    _ensure_schema()
+def _start_provision_job(environment_id: int) -> Dict[str, Any]:
     with engine.connect() as conn:
         row = conn.execute(
             text("SELECT id, env_name, base_url, bigid_username, bigid_password_enc FROM test_environments WHERE id = :id"),
@@ -902,6 +930,12 @@ async def start_provision_credentials(environment_id: int, u=Depends(get_current
         _PROVISION_JOBS[environment_id] = {"status": "running", "steps": [], "error": "", "refs": {}}
     threading.Thread(target=_run_provision_job, args=(environment_id, env_row), daemon=True).start()
     return _provision_snapshot(environment_id)
+
+
+@app.post("/api/environments/{environment_id}/provision-credentials")
+async def start_provision_credentials(environment_id: int, u=Depends(get_current_user)):
+    _ensure_schema()
+    return _start_provision_job(environment_id)
 
 
 @app.get("/api/environments/{environment_id}/provision-credentials")

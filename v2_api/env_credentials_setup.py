@@ -37,10 +37,6 @@ POSTGRES_VAULT_NAME = "loadmillPostgreSqlV2"
 # S3 secret is provisioned in Vault as secret/data/loadmillS3 (credential Hashicorp_loadmillS3).
 S3_VAULT_NAME = "loadmillS3"
 
-SMB_CREDENTIAL_ID_DEFAULT = f"Hashicorp_{SMB_VAULT_NAME}"
-S3_CREDENTIAL_ID_DEFAULT = f"Hashicorp_{S3_VAULT_NAME}"
-POSTGRES_CREDENTIAL_ID_DEFAULT = f"Hashicorp_{POSTGRES_VAULT_NAME}"
-
 # Env keys read by the workflow / setup (os.environ first, then .env). Secret values are never logged.
 ENV_KEYS: List[str] = [
     "HASHICORP_CONNECTION_NAME",
@@ -163,52 +159,59 @@ def vault_secret_present(values: Dict[str, str], vault_name: str, required_keys:
     return all(k in stored for k in required_keys)
 
 
-def _ensure_hashicorp_credential(
-    base_url: str,
-    token: str,
-    existing: List[str],
-    credential_id: str,
-    vault_path: str,
-    identifiers: Dict[str, str],
-    log,
-) -> str:
-    """Create a HashiCorp-type credential pointing at `vault_path`, then require BigID's credential test to pass."""
-    if credential_id not in existing:
-        payload = {
-            "apps": [],
-            "actions": [],
-            "customQuery": "",
-            "credential_id": credential_id,
-            "type": "HashiCorp",
-            "subType": "basic",
-            "scopes": ["root"],
-            "url": vault_path,
-            "secret_engine": "Key/Value",
-            "credentialsIdentifiers": identifiers,
-        }
-        res = _call("POST", base_url, "/api/v1/credentials", token, payload)
-        if res.status_code == 400 and ("already in use" in res.text or "already exist" in res.text):
-            status = "exists"
-        elif res.status_code >= 400:
-            raise RuntimeError(f"create HashiCorp credential '{credential_id}' failed [{res.status_code}]: {res.text[:300]}")
-        else:
-            status = "created"
-    else:
-        status = "exists"
+def _credential_types(base_url: str, token: str) -> Dict[str, str]:
+    res = _call("GET", base_url, "/api/v1/credentials", token)
+    res.raise_for_status()
+    body = res.json()
+    rows = body if isinstance(body, list) else (body.get("results") or body.get("data") or [])
+    return {str(r.get("credential_id") or ""): str(r.get("type") or "") for r in rows if isinstance(r, dict)}
 
-    # Same body as the BigID UI "Test Connection" call for a HashiCorp credential.
-    test = _call("POST", base_url, "/api/v1/credentials/credentials-providers/test", token, {
-        "credential_id": credential_id, "type": "HashiCorp", "subType": "basic",
-        "secret_engine": "Key/Value", "url": vault_path, "credentialsIdentifiers": identifiers,
-    })
-    test_status = test.json().get("operationStatus") if test.ok else None
-    if test_status != "SUCCESS":
+
+# Connectors managed by HashiCorp credentials. The credential ID is created by this code (not typed by a user).
+# subType follows the BigID UI / e2e automation: S3 uses "credential" (Credential Authentication); SMB and
+# Postgres use "basic" (same as the e2e helper's default). Identifiers stay empty: BigID reads the Vault secret keys.
+PROVISION_CREDENTIALS = (
+    # (label, Vault secret name, refs key, BigID credential ID, subType)
+    ("SMB", SMB_VAULT_NAME, "SMB_CREDENTIAL_ID", f"Hashicorp_{SMB_VAULT_NAME}", "basic"),
+    ("Postgres", POSTGRES_VAULT_NAME, "POSTGRES_CREDENTIAL_ID", f"Hashicorp_{POSTGRES_VAULT_NAME}", "basic"),
+    ("S3", S3_VAULT_NAME, "S3_CREDENTIAL_ID", f"Hashicorp_{S3_VAULT_NAME}", "credential"),
+)
+
+
+def _credential_payload(credential_id: str, vault_path: str, sub_type: str) -> Dict[str, Any]:
+    payload: Dict[str, Any] = {
+        "credential_id": credential_id,
+        "type": "HashiCorp",
+        "subType": sub_type,
+        "url": vault_path,
+        "secret_engine": "Key/Value",
+        "credentialsIdentifiers": {},
+    }
+    if sub_type == "basic":
+        payload.update({"apps": [], "actions": [], "customQuery": "", "scopes": ["root"]})
+    return payload
+
+
+def _ensure_hashicorp_credential(base_url: str, token: str, existing: Dict[str, str], credential_id: str,
+                                 vault_path: str, sub_type: str, log) -> str:
+    """Create the HashiCorp credential if missing, then require BigID's credential test to pass."""
+    if credential_id in existing:
+        if existing[credential_id].strip().lower() != "hashicorp":
+            raise RuntimeError(f"BigID credential '{credential_id}' exists with type '{existing[credential_id]}', expected HashiCorp")
+        status = "exists"
+    else:
+        res = _call("POST", base_url, "/api/v1/credentials", token, _credential_payload(credential_id, vault_path, sub_type))
+        if res.status_code >= 400:
+            raise RuntimeError(f"create HashiCorp credential '{credential_id}' failed [{res.status_code}]: {res.text[:300]}")
+        status = "created"
+    test = _call("POST", base_url, "/api/v1/credentials/credentials-providers/test", token, _credential_payload(credential_id, vault_path, sub_type))
+    if not test.ok or test.json().get("operationStatus") != "SUCCESS":
         raise RuntimeError(f"HashiCorp credential '{credential_id}' test failed [{test.status_code}]: {test.text[:300]}")
-    log.info("ENV_CREDENTIALS credential=%s status=%s test=ok vault_path=%s", credential_id, status, vault_path)
+    log.info("ENV_CREDENTIALS credential=%s subType=%s status=%s test=ok", credential_id, sub_type, status)
     return status
 
 
-def ensure_env_credentials(
+def provision_env_credentials(
     base_url: str,
     token: str,
     values: Dict[str, str],
@@ -216,12 +219,9 @@ def ensure_env_credentials(
     progress: Optional[ProgressFn] = None,
 ) -> Dict[str, str]:
     """
-    Ensure the Vault provider exists, then a HashiCorp credential for each of SMB, Postgres and S3 exists
-    and passes BigID's test. An item whose Vault secret is not provisioned fails the setup (no inline fallback).
-    A failed provider or credential step raises RuntimeError.
-
-    Returns the references to store on the environment, keyed like the .env variables they replace:
-    HASHICORP_CONNECTION_NAME plus SMB_CREDENTIAL_ID / POSTGRES_CREDENTIAL_ID / S3_CREDENTIAL_ID for items set up.
+    Add Environment step after license and version sync: configure the HashiCorp Vault provider, then create
+    (if missing) and test the SMB, Postgres and S3 HashiCorp credentials through BigID's API.
+    Any failure raises RuntimeError. Returns refs keyed like the .env variables they replace.
     """
     report = progress or _noop_progress
     refs: Dict[str, str] = {}
@@ -235,27 +235,18 @@ def ensure_env_credentials(
         raise
     refs["HASHICORP_CONNECTION_NAME"] = values["HASHICORP_CONNECTION_NAME"]
 
-    existing = _list_credential_ids(base_url, token)
-
-    # (label, Vault secret, env id key, default credential id, required Vault keys, credential field map)
-    items = [
-        ("SMB", SMB_VAULT_NAME, "SMB_CREDENTIAL_ID", SMB_CREDENTIAL_ID_DEFAULT, (), {}),
-        ("Postgres", POSTGRES_VAULT_NAME, "POSTGRES_CREDENTIAL_ID", POSTGRES_CREDENTIAL_ID_DEFAULT, (), {}),
-        ("S3", S3_VAULT_NAME, "S3_CREDENTIAL_ID", S3_CREDENTIAL_ID_DEFAULT, (), {}),
-    ]
-    for kind, vault_name, id_key, default_id, required_keys, field_map in items:
-        label = f"Create {kind} credential"
-        cid = values.get(id_key) or default_id
-        report(label, "running", f"{cid} -> secret/data/{vault_name}")
+    existing = _credential_types(base_url, token)
+    for label, vault_name, id_key, credential_id, sub_type in PROVISION_CREDENTIALS:
+        step = f"Create {label} credential"
+        report(step, "running", f"{credential_id} -> secret/data/{vault_name}")
         try:
-            if not vault_secret_present(values, vault_name, required_keys):
-                raise RuntimeError(f"Vault secret secret/data/{vault_name} is not provisioned")
-            status = _ensure_hashicorp_credential(base_url, token, existing, cid, f"v1/secret/data/{vault_name}", field_map, log)
-            report(label, "done", f"{cid} ({status}, test ok)")
+            status = _ensure_hashicorp_credential(base_url, token, existing, credential_id, f"v1/secret/data/{vault_name}", sub_type, log)
+            report(step, "done", f"{credential_id} ({status}, test ok)")
         except Exception as ex:
-            report(label, "failed", str(ex)[:300])
+            report(step, "failed", str(ex)[:300])
             raise
-        refs[id_key] = cid
+        existing[credential_id] = "HashiCorp"
+        refs[id_key] = credential_id
 
     return refs
 
@@ -281,7 +272,7 @@ def load_setup_values(env_file: str) -> Dict[str, str]:
 
 def stored_credential_id_for(cred_kind: str, refs: Dict[str, str]) -> Optional[str]:
     """
-    `refs` is the map returned by ensure_env_credentials: only credentials that were actually
+    `refs` is the map returned by provision_env_credentials: only credentials that were actually
     created/verified appear in it. Returns None when this connector's credential was not set up
     (e.g. S3 while its Vault secret is not provisioned), so the DS keeps its inline auth.
     """

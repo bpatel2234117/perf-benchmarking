@@ -1106,6 +1106,7 @@ def load_active_environments(engine) -> List[Dict[str, Any]]:
     cols = [
         "id", "env_name", "base_url", "version",
         "auth_module_path", "auth_function_name", "classifiers_api_path", "is_active",
+        "bigid_username", "bigid_password_enc",
     ]
     try:
         with engine.connect() as conn:
@@ -3511,7 +3512,8 @@ def load_envs_with_active_scans(engine) -> List[Dict[str, Any]]:
                 text(
                     f"""
                     SELECT DISTINCT te.id, te.env_name, te.base_url,
-                           te.auth_module_path, te.auth_function_name
+                           te.auth_module_path, te.auth_function_name,
+                           te.bigid_username, te.bigid_password_enc
                     FROM test_environments te
                     WHERE {active_sql}
                       AND (
@@ -3545,6 +3547,8 @@ def load_envs_with_active_scans(engine) -> List[Dict[str, Any]]:
                     "base_url": str(r[2] or ""),
                     "auth_module_path": r[3],
                     "auth_function_name": r[4],
+                    "bigid_username": r[5],
+                    "bigid_password_enc": r[6],
                 }
             )
         return [x for x in out if x.get("id") is not None and str(x.get("base_url") or "").strip()]
@@ -4108,6 +4112,24 @@ def _last_progress_state(engine, scan_id: str) -> str:
         return ""
 
 
+_TRACKER_TOKEN_CACHE: Dict[str, Tuple[str, float]] = {}
+
+
+def _token_ttl_seconds() -> int:
+    try:
+        return max(30, int(os.getenv("TRACKER_TOKEN_TTL_SECONDS", "300") or "300"))
+    except Exception:
+        return 300
+
+
+def _idle_check_minutes() -> int:
+    """How often an environment with NO running scan is checked for a newly started scan."""
+    try:
+        return max(1, int(os.getenv("TRACKER_IDLE_CHECK_MINUTES", "10") or "10"))
+    except Exception:
+        return 10
+
+
 def track_once(
     engine,
     environment_ids: Optional[set[Any]] = None,
@@ -4232,10 +4254,11 @@ def track_once(
         if not base_url:
             return ""
         key = base_url.rstrip("/")
-        if key in token_cache:
-            return token_cache[key]
+        cached = _TRACKER_TOKEN_CACHE.get(key)
+        if cached and time.time() - cached[1] < _token_ttl_seconds():
+            return cached[0]
         tok = Get_auth_token(base_url, env_row)
-        token_cache[key] = tok
+        _TRACKER_TOKEN_CACHE[key] = (tok, time.time())
         return tok
 
     def _scan_row_from_insights(scan_id: str, insight_payload: Dict[str, Any]) -> Tuple[Dict[str, Any], str, str]:
@@ -4501,6 +4524,8 @@ def track_once(
     # Discover running scans via API (fast path)
     jobs: List[Tuple[str, Dict[str, Any], str, str]] = []
     seen_scan_ids: set[str] = set()
+    # Envs with a scan/workflow in progress get full per-cycle work; idle envs get a cheap check only.
+    busy_env_ids = {str(e.get("id")) for e in (load_envs_with_active_scans(engine) or []) if isinstance(e, dict)}
 
     for env in envs:
         base_url = str(env.get("base_url") or "").strip()
@@ -4508,6 +4533,14 @@ def track_once(
             continue
         env_id = env.get("id")
         env_name = str(env.get("env_name") or "").strip() or str(env_id or "")
+
+        env_key_id = str(env_id)
+        is_busy = env_key_id in busy_env_ids
+        if not is_busy:
+            last_idle = _parse_iso_dt(_kv_get(engine, f"idle_check::{env_key_id}"))
+            if last_idle is not None and (datetime.utcnow() - last_idle).total_seconds() < _idle_check_minutes() * 60:
+                continue
+            _kv_set(engine, f"idle_check::{env_key_id}", datetime.utcnow().strftime('%Y-%m-%dT%H:%M:%S'))
 
         try:
             token = get_token_for_env(env)
@@ -4517,13 +4550,15 @@ def track_once(
             print(f"[{_now_utc_naive().isoformat()}Z] env={env_name} auth_failed: {ex}", flush=True)
             continue
 
-        # Keep environment version updated from /about (throttled).
+        # /about only when the env is new or its base_url changed (not every cycle).
+        about_key = f"env_about_base::{env_key_id}"
+        base_key = base_url.rstrip('/')
+        about_due = _kv_get(engine, about_key) != base_key
         try:
-            ttl = int(os.getenv('TRACKER_ABOUT_TTL_MINUTES', '60') or '60')
-        except Exception:
-            ttl = 60
-        try:
-            okv, msgv = sync_env_version_from_about(engine, env, token, ttl_minutes=ttl, force=False)
+            okv, msgv = (sync_env_version_from_about(engine, env, token, ttl_minutes=0, force=True)
+                         if about_due else (True, 'not_due'))
+            if about_due and okv:
+                _kv_set(engine, about_key, base_key)
             if okv:
                 metrics['env_version_sync_ok'] += 1
                 if str(msgv).startswith('updated:'):
@@ -4533,18 +4568,16 @@ def track_once(
         except Exception:
             logger.debug("tracker: suppressed exception", exc_info=True)
 
-        # Global classifier list + metadata snapshots (throttled inside helpers; runs even with no active scans).
-        try:
-            if sync_global_classifiers_for_env_build(engine, env, token):
-                metrics["global_classifier_sync_ok"] += 1
-            else:
+        if is_busy:
+            # Global classifier list + metadata snapshots and service status: only while a scan/workflow runs.
+            try:
+                if sync_global_classifiers_for_env_build(engine, env, token):
+                    metrics["global_classifier_sync_ok"] += 1
+                else:
+                    metrics["global_classifier_sync_fail"] += 1
+            except Exception:
                 metrics["global_classifier_sync_fail"] += 1
-        except Exception:
-            metrics["global_classifier_sync_fail"] += 1
-
-        # Service status is recorded every cycle (throttled to TRACKER_SERVICE_STATUS_MINUTES),
-        # not only while a scan runs, so the history has no gaps between scans.
-        _capture_service_status_throttled(engine, env, token)
+            _capture_service_status_throttled(engine, env, token)
 
         try:
             scans = _fetch_running_parent_scans(base_url, token)
