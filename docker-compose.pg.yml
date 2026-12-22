@@ -6,7 +6,7 @@ services:
     container_name: scan_benchmark_postgres
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: bigid111!
+      POSTGRES_PASSWORD: ${Postgres_password}
       POSTGRES_DB: benchmark_db
     ports:
       - "5432:5432"

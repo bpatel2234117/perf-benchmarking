@@ -31,7 +31,7 @@ DSN = dict(
     host=os.getenv("Postgres_host", "10.2.20.89"),
     port=int(os.getenv("Postgres_port", 5432)),
     user=os.getenv("Postgres_username", "postgres"),
-    password=os.getenv("Postgres_password", "bigid111!"),
+    password=os.getenv("Postgres_password", ""),
     dbname=os.getenv("DB_NAME", "benchmark_db"),
     connect_timeout=10,
 )

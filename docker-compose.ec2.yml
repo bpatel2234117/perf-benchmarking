@@ -14,7 +14,7 @@ services:
       - Postgres_host=10.2.20.89
       - Postgres_port=5432
       - Postgres_username=postgres
-      - Postgres_password=${Postgres_password:-bigid111!}
+      - Postgres_password=${Postgres_password}
       - DB_NAME=benchmark_db
     restart: "no"
 
@@ -30,7 +30,7 @@ services:
       - Postgres_host=10.2.20.89
       - Postgres_port=5432
       - Postgres_username=postgres
-      - Postgres_password=${Postgres_password:-bigid111!}
+      - Postgres_password=${Postgres_password}
       - DB_NAME=benchmark_db
       - DISABLE_TRACKER_AUTOSTART=1
       - DISABLE_WORKFLOW_AUTOSTART=1
@@ -51,7 +51,7 @@ services:
       - Postgres_host=10.2.20.89
       - Postgres_port=5432
       - Postgres_username=postgres
-      - Postgres_password=${Postgres_password:-bigid111!}
+      - Postgres_password=${Postgres_password}
       - DB_NAME=benchmark_db
       - SCAN_TRACKER_NAME=default
     volumes:
@@ -70,7 +70,7 @@ services:
       - Postgres_host=10.2.20.89
       - Postgres_port=5432
       - Postgres_username=postgres
-      - Postgres_password=${Postgres_password:-bigid111!}
+      - Postgres_password=${Postgres_password}
       - DB_NAME=benchmark_db
       # A failed step must NOT abort the whole run — other steps keep running on free envs.
       - WORKFLOW_MARK_RUN_FAILED_ON_STEP_ERROR=0
@@ -90,7 +90,7 @@ services:
       - Postgres_host=10.2.20.89
       - Postgres_port=5432
       - Postgres_username=postgres
-      - Postgres_password=${Postgres_password:-bigid111!}
+      - Postgres_password=${Postgres_password}
       - DB_NAME=benchmark_db
       # Ollama runs on the host (10.2.20.89), not inside this container. 127.0.0.1 would
       # resolve to the container itself. Override via OLLAMA_URL env if it moves.

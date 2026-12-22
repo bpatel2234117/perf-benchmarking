@@ -42,7 +42,7 @@
         ],
         "body": {
           "mode": "raw",
-          "raw": "{ \"username\": \"bigid\", \"password\": \"bigid111\"}",
+          "raw": "{ \"username\": \"bigid\", \"password\": \"<password from .env>\"}",
           "options": {
             "raw": {
               "language": "json"

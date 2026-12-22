@@ -1,7 +1,11 @@
 from sqlalchemy import create_engine, text
 import os
 
-DB_URL = os.getenv('TRACKER_DATABASE_URL', 'postgresql+psycopg2://postgres:bigid111!@10.2.20.89:5432/benchmark_db')
+from dotenv import load_dotenv
+load_dotenv()
+DB_URL = os.getenv('TRACKER_DATABASE_URL') or ('postgresql+psycopg2://{}:{}@{}:{}/{}'.format(
+    os.getenv('Postgres_username', 'postgres'), os.getenv('Postgres_password', ''),
+    os.getenv('Postgres_host', '10.2.20.89'), os.getenv('Postgres_port', '5432'), os.getenv('DB_NAME', 'benchmark_db')))
 engine = create_engine(DB_URL)
 
 # Single source of truth lives in db_config_pg.RBAC_ALL_PAGES so the seed, the API, and
