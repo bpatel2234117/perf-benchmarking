@@ -215,10 +215,18 @@ def Get_auth_token(base_url, _env_row=None):
     ]
 
     errors = []
+    # 401/403 = credentials rejected, 429 = rate limited. Trying other paths or body shapes cannot
+    # fix these, and each retry extends the lockout, so stop the whole fallback on them.
+    stop_status = {401, 403, 429}
+    stop_now = False
     for path in login_paths:
+        if stop_now:
+            break
         url = _build_url(base_url, path)
         ssl_verify = _get_ssl_verify_for_url(url)
         for username, password, source in credential_candidates:
+            if stop_now:
+                break
             payloads = [
                 ("json", {"username": username, "password": password}),
                 ("json", {"userName": username, "password": password}),
@@ -234,6 +242,9 @@ def Get_auth_token(base_url, _env_row=None):
 
                     if resp.status_code >= 400:
                         errors.append(f"{url} [{resp.status_code}] ({source})")
+                        if resp.status_code in stop_status:
+                            stop_now = True
+                            break
                         continue
 
                     token = ""
@@ -245,7 +256,13 @@ def Get_auth_token(base_url, _env_row=None):
                         return token
                 except Exception as ex:
                     errors.append(f"{url} [{ex}] ({source})")
+                    # Unreachable host (DNS, refused, timeout): every path fails the same way, so stop.
+                    if isinstance(ex, (requests.exceptions.ConnectionError, requests.exceptions.Timeout)):
+                        stop_now = True
+                        break
                     continue
+            if stop_now:
+                break
 
     sample = "; ".join(errors[:3]) if errors else "No response from auth endpoints"
     raise RuntimeError(f"Auth token fetch failed. {sample}")

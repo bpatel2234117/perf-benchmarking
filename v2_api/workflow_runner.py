@@ -5344,6 +5344,27 @@ def _repair_stuck_workflow_steps(engine, log: Any = None) -> None:
 _PREFLIGHT_DONE_RUN_IDS: set = set()  # runs whose one-time preflight (/about) already ran
 
 
+# Env id -> time until which we skip logging in to it (set after a failed login/API check).
+# In-memory is enough: the runner is a single process, and the cooldown only needs to span ticks.
+_ENV_AUTH_COOLDOWN_UNTIL: Dict[str, datetime] = {}
+
+
+def _env_auth_cooldown_minutes() -> int:
+    try:
+        return max(1, int(os.getenv("WORKFLOW_AUTH_COOLDOWN_MINUTES", "10") or "10"))
+    except Exception:
+        return 10
+
+
+def _env_auth_cooldown_active(env_id) -> bool:
+    until = _ENV_AUTH_COOLDOWN_UNTIL.get(str(env_id))
+    return bool(until and datetime.utcnow() < until)
+
+
+def _env_auth_cooldown_start(env_id) -> None:
+    _ENV_AUTH_COOLDOWN_UNTIL[str(env_id)] = datetime.utcnow() + timedelta(minutes=_env_auth_cooldown_minutes())
+
+
 def run_once(engine, *, quiet: bool = False) -> bool:
     """
     One scheduler tick: reconcile scans, then dispatch up to WORKFLOW_MAX_CONCURRENT_SCANS
@@ -6247,6 +6268,9 @@ def run_once(engine, *, quiet: bool = False) -> bool:
                             f"_inner_pick: cand_id={cand_id}, env {eid} held by another step in run {run_id}, skipping"
                         )
                         continue
+                    if _env_auth_cooldown_active(eid):
+                        logger.info(f"_inner_pick: cand_id={cand_id}, env {eid} in auth cooldown after failed login, skipping")
+                        continue
                     try:
                         tmp_token = Get_auth_token(tmp_burl, env_row_tmp)
                         has_scan = env_has_running_scan(tmp_burl, tmp_token, run_id=run_id)
@@ -6255,6 +6279,7 @@ def run_once(engine, *, quiet: bool = False) -> bool:
                             logger.info(f"_inner_pick: cand_id={cand_id}, env {eid} has running scan (API), skipping")
                             continue
                     except Exception as e:
+                        _env_auth_cooldown_start(eid)
                         fail_open = str(os.getenv("WORKFLOW_FAIL_OPEN_ON_BUSY_CHECK", "1") or "1").strip().lower() in {
                             "1",
                             "true",
@@ -6698,6 +6723,7 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
     try:
         token = Get_auth_token(base_url, env_row)
     except Exception as ex:
+        _env_auth_cooldown_start(env_id)
         set_step_error(engine, step_id, f"Auth failed: {ex}")
         set_run_error(engine, run_id, f"Step {seq}: auth failed")
         _set_env_busy(engine, env_id, run_id, False) # RELEASE

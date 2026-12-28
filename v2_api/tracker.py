@@ -4535,6 +4535,11 @@ def track_once(
         env_name = str(env.get("env_name") or "").strip() or str(env_id or "")
 
         env_key_id = str(env_id)
+        # After an auth failure, stop logging in to this env for a cooldown period (avoids lockouts).
+        auth_cd_key = f"auth_cooldown_until::{env_key_id}"
+        auth_cd_until = _parse_iso_dt(_kv_get(engine, auth_cd_key))
+        if auth_cd_until is not None and datetime.utcnow() < auth_cd_until:
+            continue
         is_busy = env_key_id in busy_env_ids
         if not is_busy:
             last_idle = _parse_iso_dt(_kv_get(engine, f"idle_check::{env_key_id}"))
@@ -4547,7 +4552,12 @@ def track_once(
         except Exception as ex:
             metrics["env_failures"] += 1
             metrics["fail_auth"] += 1
-            print(f"[{_now_utc_naive().isoformat()}Z] env={env_name} auth_failed: {ex}", flush=True)
+            try:
+                cd_min = max(1, int(os.getenv("TRACKER_AUTH_COOLDOWN_MINUTES", "10") or "10"))
+            except Exception:
+                cd_min = 10
+            _kv_set(engine, auth_cd_key, (datetime.utcnow() + timedelta(minutes=cd_min)).strftime('%Y-%m-%dT%H:%M:%S'))
+            print(f"[{_now_utc_naive().isoformat()}Z] env={env_name} auth_failed (cooldown {cd_min}m): {ex}", flush=True)
             continue
 
         # /about only when the env is new or its base_url changed (not every cycle).
