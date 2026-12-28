@@ -1,0 +1,21 @@
+v2_api/tracker.py
+  s_dd594d9c3cbc6f::t_39870625f8430b 3065-3075
+v2_api/scan_bigid_sync.py
+  s_dd594d9c3cbc6f::t_8808353a572721 1166
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bf8584ecf321f6ac69c3b93108e133e5df8c9be3",
+  "prompts": {},
+  "sessions": {
+    "s_dd594d9c3cbc6f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f505c99-b340-4a71-b775-0add5aa51a12",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
