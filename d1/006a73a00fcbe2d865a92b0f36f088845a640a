@@ -1,0 +1,25 @@
+v2_frontend/src/pages/ScanProgressPage.tsx
+  s_dd594d9c3cbc6f::t_44d7dd3610379d 367,370
+  s_dd594d9c3cbc6f::t_413c74b176d255 913-918
+  s_dd594d9c3cbc6f::t_beb8e91ffd9505 1762-1766
+v2_api/main.py
+  s_dd594d9c3cbc6f::t_0908d7d7b1a014 2901,2908,2911
+  s_dd594d9c3cbc6f::t_7403fdb0e965f8 2841,2844-2847,2857
+  s_dd594d9c3cbc6f::t_26b90345f98cff 2881,2883-2886,2890
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d1006a73a00fcbe2d865a92b0f36f088845a640a",
+  "prompts": {},
+  "sessions": {
+    "s_dd594d9c3cbc6f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f505c99-b340-4a71-b775-0add5aa51a12",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
