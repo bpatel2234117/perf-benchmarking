@@ -1163,7 +1163,7 @@ def download_scan_parts_report(base_url: str, download_token: str, subscan_id: s
     url = build_api_url(base_url, SCAN_PARTS_REPORT_DOWNLOAD_PATH)
     params = {"subscan_id": subscan_id}
     headers = {"download-token": download_token}
-    resp = requests.get(url, params=params, headers=headers, timeout=60)
+    resp = requests.get(url, params=params, headers=headers, timeout=60, verify=_get_ssl_verify_for_url(url))
     resp.raise_for_status()
     return resp.text
 

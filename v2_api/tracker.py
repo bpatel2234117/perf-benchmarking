@@ -3062,6 +3062,17 @@ def upsert_scan_progress_record(
     slot_m = max(1, int(slot_minutes or _slot_minutes()))
     captured_at_utc = now_utc.replace(minute=(now_utc.minute // slot_m) * slot_m, second=0, microsecond=0)
 
+    # The slot is floored to the 20-min boundary, so a snapshot taken right after a scan is
+    # triggered (e.g. 05:38) would be stamped at the previous boundary (05:20), before the scan
+    # existed. Never place a snapshot before BigID's own scan start: clamp it to just after it.
+    _sp_start = si.get('scanProfile') if isinstance(si.get('scanProfile'), dict) else {}
+    _bigid_start_raw = _sp_start.get('startedAt') or _sp_start.get('startTime') or _sp_start.get('createdAt')
+    _bigid_start_dt = _parse_iso_dt(str(_bigid_start_raw or '')) if _bigid_start_raw else None
+    if _bigid_start_dt is not None:
+        _bigid_start_dt = _bigid_start_dt.replace(microsecond=0)
+        if captured_at_utc < _bigid_start_dt:
+            captured_at_utc = _bigid_start_dt + timedelta(seconds=1)
+
     try:
         env_id_int = int(env_id) if env_id is not None and str(env_id).strip() != "" else None
     except Exception:
