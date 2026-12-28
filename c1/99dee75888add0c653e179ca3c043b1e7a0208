@@ -1,0 +1,28 @@
+v2_api/tracker.py
+  s_295a0ca7a90551::t_39c1a2f2e94220 4538-4542,4555-4560
+v2_api/bigid_auth.py
+  s_295a0ca7a90551::t_a8d64d616ab482 259-262,264-265
+  s_295a0ca7a90551::t_bf1ab2269c8ceb 218-221,223-224,228-229,245-247
+v2_api/workflow_runner.py
+  s_295a0ca7a90551::t_d23bbb1c57ccbd 6271
+  s_295a0ca7a90551::t_fe1d920c86ca4a 5347-5365
+  s_295a0ca7a90551::t_acadfd609ac5a8 5366-5367
+  s_295a0ca7a90551::t_3848b449a92f04 6272-6273
+  s_295a0ca7a90551::t_e5970096e6ec00 6282,6726
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c199dee75888add0c653e179ca3c043b1e7a0208",
+  "prompts": {},
+  "sessions": {
+    "s_295a0ca7a90551": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3be65ca6-987e-47c7-a7ae-aa9cdc18a4cb",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
