@@ -1,0 +1,39 @@
+v2_api/db_config_pg.py
+  s_295a0ca7a90551::t_bd3bfa22fd1205 477-489
+v2_frontend/src/App.tsx
+  s_295a0ca7a90551::t_decde8f31fdabc 16,52
+v2_frontend/src/components/Navbar.tsx
+  s_295a0ca7a90551::t_201ffd892d87b8 55
+v2_frontend/src/navigation/systemToolsConfig.tsx
+  s_295a0ca7a90551::t_ffd07c3f84dcdf 30,56
+v2_frontend/src/pages/ScanScopePage.tsx
+  s_295a0ca7a90551::t_24150e982d5fce 1-129
+v2_api/main.py
+  s_dd594d9c3cbc6f::t_ab2c64a69435e8 5314-5344
+v2_api/workflow_runner.py
+  s_295a0ca7a90551::t_e0498705b811c0 3186-3216,7149-7152
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "86916d295474ee2e2e2bbf9f9a7c23d8afbe0d31",
+  "prompts": {},
+  "sessions": {
+    "s_295a0ca7a90551": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "3be65ca6-987e-47c7-a7ae-aa9cdc18a4cb",
+        "model": "claude-haiku-5-5"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    },
+    "s_dd594d9c3cbc6f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "1f505c99-b340-4a71-b775-0add5aa51a12",
+        "model": "unknown"
+      },
+      "human_author": "bpatel2234117 <bpatel@bigid.com>"
+    }
+  }
+}
