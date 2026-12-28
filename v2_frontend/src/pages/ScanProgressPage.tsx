@@ -364,8 +364,10 @@ interface ScanPartRecord {
 interface ScanPartRecordsResponse {
   count: number;
   new_filter_count?: number;
+  failed_filter_count?: number;
   items: ScanPartRecord[];
   new_items?: ScanPartRecord[];
+  failed_items?: ScanPartRecord[];
 }
 
 interface ScanPartsReportErrorsResponse {
@@ -906,6 +908,12 @@ export function ScanProgressDetail({ scanId, token }: { scanId: string; token: s
     if (Array.isArray(scanPartsData?.new_items)) return scanPartsData.new_items.slice(0, SCAN_PART_DISPLAY_LIMIT);
     return (scanPartsData?.items ?? [])
       .filter((part) => part.state.trim().toLowerCase() === 'new')
+      .slice(0, SCAN_PART_DISPLAY_LIMIT);
+  }, [scanPartsData]);
+  const failedScanParts = useMemo(() => {
+    if (Array.isArray(scanPartsData?.failed_items)) return scanPartsData.failed_items.slice(0, SCAN_PART_DISPLAY_LIMIT);
+    return (scanPartsData?.items ?? [])
+      .filter((part) => part.state.trim().toLowerCase() === 'failed')
       .slice(0, SCAN_PART_DISPLAY_LIMIT);
   }, [scanPartsData]);
   const allScanParts = (scanPartsData?.items ?? []).slice(0, SCAN_PART_DISPLAY_LIMIT);
@@ -1750,6 +1758,11 @@ export function ScanProgressDetail({ scanId, token }: { scanId: string; token: s
                 <>
                   <h4 style={{ margin: '0 0 0.45rem', fontSize: '0.82rem', color: '#991b1b' }}>Latest 5 with state = New</h4>
                   {renderScanPartTable(newScanParts, '#b91c1c')}
+                  <hr style={{ margin: '1rem 0', border: 0, borderTop: '1px solid var(--surface-border)' }} />
+                  <h4 style={{ margin: '0 0 0.45rem', fontSize: '0.82rem', color: '#9a3412' }}>
+                    Latest 5 with state = Failed <span style={{ fontWeight: 400 }}>({(scanPartsData?.failed_filter_count ?? 0).toLocaleString()} total)</span>
+                  </h4>
+                  {renderScanPartTable(failedScanParts, '#c2410c')}
                   <hr style={{ margin: '1rem 0', border: 0, borderTop: '1px solid var(--surface-border)' }} />
                   <h4 style={{ margin: '1rem 0 0.45rem', fontSize: '0.82rem' }}>Next 5 without state filter</h4>
                   {renderScanPartTable(allScanParts, '#334155')}

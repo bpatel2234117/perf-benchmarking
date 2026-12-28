@@ -2838,9 +2838,13 @@ async def post_mark_scan_stopped(payload: MarkScanStoppedPayload, token: str = D
         raise HTTPException(status_code=500, detail=str(ex))
 
 
-def _read_scan_collection_rows(sid: str, collection: str, *, limit: int, new_only: bool = False) -> List[Dict[str, Any]]:
+def _read_scan_collection_rows(sid: str, collection: str, *, limit: int, new_only: bool = False, state: Optional[str] = None) -> List[Dict[str, Any]]:
     """Latest rows the tracker stored in scan_part_records for one collection, newest first."""
     state_clause = "AND LOWER(TRIM(state)) = 'new'" if new_only else ""
+    params: Dict[str, Any] = {"sid": sid, "collection": collection, "limit": int(limit)}
+    if state:
+        state_clause = "AND LOWER(TRIM(state)) = :state"
+        params["state"] = str(state).strip().lower()
     with engine.connect() as conn:
         rows = conn.execute(
             text(f"""
@@ -2850,7 +2854,7 @@ def _read_scan_collection_rows(sid: str, collection: str, *, limit: int, new_onl
                 ORDER BY captured_at_utc DESC, id DESC
                 LIMIT :limit
             """),
-            {"sid": sid, "collection": collection, "limit": int(limit)},
+            params,
         ).fetchall()
     out: List[Dict[str, Any]] = []
     for r in rows:
@@ -2874,12 +2878,16 @@ def _read_scan_collection_rows(sid: str, collection: str, *, limit: int, new_onl
     return out
 
 
-def _count_scan_collection_rows(sid: str, collection: str, *, new_only: bool = False) -> int:
+def _count_scan_collection_rows(sid: str, collection: str, *, new_only: bool = False, state: Optional[str] = None) -> int:
     state_clause = "AND LOWER(TRIM(state)) = 'new'" if new_only else ""
+    params: Dict[str, Any] = {"sid": sid, "collection": collection}
+    if state:
+        state_clause = "AND LOWER(TRIM(state)) = :state"
+        params["state"] = str(state).strip().lower()
     with engine.connect() as conn:
         row = conn.execute(
             text(f"SELECT COUNT(*) FROM scan_part_records WHERE scan_id = :sid AND collection = :collection {state_clause}"),
-            {"sid": sid, "collection": collection},
+            params,
         ).fetchone()
     return int(row[0] or 0) if row else 0
 
@@ -2890,15 +2898,17 @@ def get_scan_parts(
     token: str = Depends(oauth2_scheme),
     limit: int = Query(5, ge=1, le=50),
 ):
-    """scan_parts snapshot the tracker stored: latest rows (any state) and latest rows with state New."""
+    """scan_parts snapshot the tracker stored: latest rows (any state), latest rows with state New, and latest with state Failed."""
     sid = str(scan_id or "").strip()
     if not sid:
         raise HTTPException(status_code=400, detail="scan_id required")
     return {
         "count": _count_scan_collection_rows(sid, "scan_parts"),
         "new_filter_count": _count_scan_collection_rows(sid, "scan_parts", new_only=True),
+        "failed_filter_count": _count_scan_collection_rows(sid, "scan_parts", state="Failed"),
         "items": _read_scan_collection_rows(sid, "scan_parts", limit=limit),
         "new_items": _read_scan_collection_rows(sid, "scan_parts", limit=limit, new_only=True),
+        "failed_items": _read_scan_collection_rows(sid, "scan_parts", limit=limit, state="Failed"),
     }
 
 
