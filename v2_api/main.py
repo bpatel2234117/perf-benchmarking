@@ -5311,3 +5311,34 @@ async def admin_set_benchmark_run_active(
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run("v2_api.main:app", host="0.0.0.0", port=8000, reload=True)
+
+
+# --- Scan scope: bucket/share + folder per connector and file set (used for NEW DS only) ---
+@app.get("/api/scan-scope")
+async def list_scan_scope(u=Depends(get_current_user)):
+    with engine.connect() as conn:
+        rows = conn.execute(text("""
+            SELECT id, ds_kind, file_set_type, container_name, sub_container_name, updated_at, updated_by
+            FROM scan_scope ORDER BY ds_kind, file_set_type
+        """)).fetchall()
+        return [dict(r._mapping) for r in rows]
+
+@app.put("/api/scan-scope/{scope_id}")
+async def update_scan_scope(scope_id: int, data: dict, u=Depends(get_current_user)):
+    if u["role"] not in ["Admin", "Developer"]:
+        raise HTTPException(status_code=403, detail="Admin or Developer access required")
+    container = str(data.get("container_name") or "").strip()
+    sub = str(data.get("sub_container_name") or "").strip()
+    if not container or not sub:
+        raise HTTPException(status_code=400, detail="container_name and sub_container_name are required")
+    if len(container) > 255 or len(sub) > 1000:
+        raise HTTPException(status_code=400, detail="value too long")
+    with engine.begin() as conn:
+        res = conn.execute(text("""
+            UPDATE scan_scope
+            SET container_name = :c, sub_container_name = :s, updated_at = CURRENT_TIMESTAMP, updated_by = :by
+            WHERE id = :id
+        """), {"c": container, "s": sub, "by": u.get("username"), "id": scope_id})
+        if res.rowcount == 0:
+            raise HTTPException(status_code=404, detail="scope not found")
+    return {"ok": True}

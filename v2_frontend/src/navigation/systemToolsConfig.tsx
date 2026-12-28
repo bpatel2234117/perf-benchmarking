@@ -27,6 +27,7 @@ export type AppNavPath =
   | '/tools/classifier-comparison'
   | '/tools/records-edit'
   | '/tools/manage-rbac'
+  | '/tools/scan-scope'
   | '/tools/scanner-infra'
   | '/tools/data-source-create'
   | '/tools/run-comparison'
@@ -52,6 +53,7 @@ export const SYSTEM_TOOLS_ENTRIES: readonly SystemToolEntry[] = [
   { kind: 'app', path: '/tools/scanner-infra', label: 'Scanner Infrastructure', icon: Monitor },
   { kind: 'app', path: '/tools/benchmark-data', label: 'Benchmark Data', icon: Database },
   { kind: 'app', path: '/tools/manage-rbac', label: 'Manage RBAC', icon: ShieldCheck },
+  { kind: 'app', path: '/tools/scan-scope', label: 'Scan Scope', icon: Database },
   { kind: 'app', path: '/logs', label: 'AI Logs', icon: TerminalSquare },
 ];
 

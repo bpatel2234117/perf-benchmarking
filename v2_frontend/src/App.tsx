@@ -13,6 +13,7 @@ import BuildAnalysisPage from './pages/BuildAnalysisPage';
 import ClassifierComparisonPage from './pages/ClassifierComparisonPage';
 import EditRecordsPage from './pages/EditRecordsPage';
 import ManageRBACPage from './pages/ManageRBACPage';
+import ScanScopePage from './pages/ScanScopePage';
 import ScannerInfraPage from './pages/ScannerInfraPage';
 import CreateDataSourcePage from './pages/CreateDataSourcePage';
 import RunComparisonPage from './pages/RunComparisonPage';
@@ -48,6 +49,7 @@ const App = () => {
       <Route path="/tools/classifier-comparison" element={token ? <ClassifierComparisonPage token={token} /> : <Navigate to="/login" />} />
       <Route path="/tools/records-edit" element={token ? <EditRecordsPage token={token} /> : <Navigate to="/login" />} />
       <Route path="/tools/manage-rbac" element={token ? <ManageRBACPage token={token} /> : <Navigate to="/login" />} />
+      <Route path="/tools/scan-scope" element={token ? <ScanScopePage token={token} /> : <Navigate to="/login" />} />
       <Route path="/tools/scanner-infra" element={token ? <ScannerInfraPage token={token} /> : <Navigate to="/login" />} />
       <Route path="/tools/data-source-create" element={token ? <CreateDataSourcePage token={token} /> : <Navigate to="/login" />} />
       <Route path="/tools/run-comparison" element={token ? <RunComparisonPage token={token} /> : <Navigate to="/login" />} />

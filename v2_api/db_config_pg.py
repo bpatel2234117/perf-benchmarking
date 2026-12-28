@@ -474,6 +474,19 @@ DDL_STATEMENTS = {
             objects_with_pi BIGINT DEFAULT 0
         );
     """,
+    # Scan targets per connector + file set (bucket/share + folder). Read by workflow_runner for NEW DS only.
+    'scan_scope': """
+        CREATE TABLE IF NOT EXISTS scan_scope (
+            id SERIAL PRIMARY KEY,
+            ds_kind VARCHAR(64) NOT NULL,
+            file_set_type VARCHAR(150) NOT NULL,
+            container_name VARCHAR(255) NOT NULL,
+            sub_container_name VARCHAR(1000) NOT NULL,
+            updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            updated_by VARCHAR(100) NULL,
+            UNIQUE (ds_kind, file_set_type)
+        );
+    """,
     # Populated by Scan Status "Sync" (BigID insights API) / tracker parity.
     'scan_insights': """
         CREATE TABLE IF NOT EXISTS scan_insights (

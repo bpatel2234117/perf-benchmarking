@@ -3183,6 +3183,37 @@ def _apply_s3_scope(cred_kind: str, file_set_type: str, ds_payload: Dict[str, An
     return ds_payload
 
 
+def _load_scan_scope(engine, ds_kind: str, file_set_type: str):
+    """Return (container_name, sub_container_name) from scan_scope, or None to fall back to the template."""
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT container_name, sub_container_name FROM scan_scope WHERE ds_kind = :k AND file_set_type = :f LIMIT 1"),
+            {"k": str(ds_kind or "").strip().lower(), "f": str(file_set_type or "").strip()},
+        ).fetchone()
+    if not row:
+        return None
+    return str(row[0] or "").strip(), str(row[1] or "").strip()
+
+
+def _apply_scan_scope(engine, ds_kind: str, file_set_type: str, ds_payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Set S3/SMB container + folder filter from scan_scope. Connectors/file sets without a row keep the template value."""
+    if not isinstance(ds_payload, dict) or str(ds_kind or "").strip().lower() not in ("s3", "smb"):
+        return ds_payload
+    scope = _load_scan_scope(engine, ds_kind, file_set_type)
+    if not scope:
+        return ds_payload
+    container, sub = scope
+    target = ds_payload.get("ds_connection") if isinstance(ds_payload.get("ds_connection"), dict) else ds_payload
+    target["containerizedFilterType"] = "containerizedSpecificNameFilter"
+    target["containerizedFilter"] = {
+        "@containerizedFilterType": "containerizedSpecificNameFilter",
+        "specificNameFilters": {
+            "containerUseCase": {"useCase": "INCLUDE", "name": container},
+            "subContainerUseCase": {"useCase": "INCLUDE", "name": sub},
+        },
+    }
+    return ds_payload
+
 def _apply_runtime_flags(step: Dict[str, Any], ds_payload: Dict[str, Any]) -> Dict[str, Any]:
     """
     Apply step flags (ACL / Structured FF) to DS payload so we don't require a
@@ -7115,7 +7146,10 @@ def _process_step(engine, run_id, step, env_id, cooldown_m, now, logger, quiet) 
         # Force secrets from .env when present (even if template contains old values).
         ds_payload = _apply_runtime_secrets(cred_kind, ds_payload, secret_vars)
         # S3 bucket/folder per file set (Small Files -> small_files, Large Files -> large_files).
-        ds_payload = _apply_s3_scope(cred_kind, str(step[6] or "").strip(), ds_payload)
+        # Scan targets come from scan_scope (per connector + file set). Applied only when this step
+        # creates a NEW DS (no ds_id yet); existing DS keep their current payload.
+        if not str(step[14] or "").strip():
+            ds_payload = _apply_scan_scope(engine, str(step_dict.get("ds_kind") or ""), str(step[6] or "").strip(), ds_payload)
         # Reference the stored BigID credential instead of inline username/password.
         ds_payload = apply_stored_credential(cred_kind, ds_payload, stored_cred_refs)
         # Apply ACL/Structured flags at runtime (so one base template is enough).

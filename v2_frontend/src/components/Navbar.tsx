@@ -52,6 +52,7 @@ const Navbar: React.FC<NavbarProps> = ({ onLogout, token, children }) => {
     // so don't show their nav entries to non-Admins.
     if (entry.kind === 'app' && entry.path === '/tools/manage-rbac') return isAdmin;
     if (entry.kind === 'app' && entry.path === '/tools/generate-report') return isAdmin;
+    if (entry.kind === 'app' && entry.path === '/tools/scan-scope') return isAdmin;
     return true;
   });
 
