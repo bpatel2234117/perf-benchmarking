@@ -1813,6 +1813,11 @@ def extract_token_from_payload(payload):
     return ""
 
 
+# base_url -> (retry_after_epoch, last_error). Shared across Streamlit sessions and reruns: a failed
+# login is not retried until the cooldown ends, so a broken env does not trigger a login per rerun.
+_AUTH_FAIL_UNTIL: Dict[str, Tuple[float, str]] = {}
+
+
 def fetch_auth_token_for_env(env_row):
     if "auth_token_cache" not in st.session_state:
         st.session_state["auth_token_cache"] = {}
@@ -1823,6 +1828,10 @@ def fetch_auth_token_for_env(env_row):
     cached = st.session_state["auth_token_cache"].get(base_url)
     if cached:
         return cached
+
+    failed = _AUTH_FAIL_UNTIL.get(base_url)
+    if failed and time.time() < failed[0]:
+        raise RuntimeError(f"Auth cooldown after failed login; not retrying yet. Last error: {failed[1]}")
 
     attempts = [
         lambda: Get_auth_token(base_url, env_row),
@@ -1843,6 +1852,11 @@ def fetch_auth_token_for_env(env_row):
             last_err = ex
             break
 
+    try:
+        cd_sec = max(30, int(os.getenv("DASHBOARD_AUTH_FAIL_COOLDOWN_SECONDS", "300") or "300"))
+    except Exception:
+        cd_sec = 300
+    _AUTH_FAIL_UNTIL[base_url] = (time.time() + cd_sec, str(last_err))
     raise RuntimeError(f"Auth token fetch failed using project-local Get_auth_token: {last_err}")
 
 

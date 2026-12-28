@@ -4257,7 +4257,20 @@ def track_once(
         cached = _TRACKER_TOKEN_CACHE.get(key)
         if cached and time.time() - cached[1] < _token_ttl_seconds():
             return cached[0]
-        tok = Get_auth_token(base_url, env_row)
+        # Every call site goes through here, so the auth cooldown covers all of them.
+        cd_key = f"auth_cooldown_until::{str(env_row.get('id') or key)}"
+        cd_until = _parse_iso_dt(_kv_get(engine, cd_key))
+        if cd_until is not None and datetime.utcnow() < cd_until:
+            raise RuntimeError(f"auth cooldown active until {cd_until.strftime('%Y-%m-%dT%H:%M:%S')}Z")
+        try:
+            tok = Get_auth_token(base_url, env_row)
+        except Exception:
+            try:
+                cd_min = max(1, int(os.getenv("TRACKER_AUTH_COOLDOWN_MINUTES", "10") or "10"))
+            except Exception:
+                cd_min = 10
+            _kv_set(engine, cd_key, (datetime.utcnow() + timedelta(minutes=cd_min)).strftime('%Y-%m-%dT%H:%M:%S'))
+            raise
         _TRACKER_TOKEN_CACHE[key] = (tok, time.time())
         return tok
 
@@ -4552,12 +4565,7 @@ def track_once(
         except Exception as ex:
             metrics["env_failures"] += 1
             metrics["fail_auth"] += 1
-            try:
-                cd_min = max(1, int(os.getenv("TRACKER_AUTH_COOLDOWN_MINUTES", "10") or "10"))
-            except Exception:
-                cd_min = 10
-            _kv_set(engine, auth_cd_key, (datetime.utcnow() + timedelta(minutes=cd_min)).strftime('%Y-%m-%dT%H:%M:%S'))
-            print(f"[{_now_utc_naive().isoformat()}Z] env={env_name} auth_failed (cooldown {cd_min}m): {ex}", flush=True)
+            print(f"[{_now_utc_naive().isoformat()}Z] env={env_name} auth_failed: {ex}", flush=True)
             continue
 
         # /about only when the env is new or its base_url changed (not every cycle).

@@ -784,7 +784,7 @@ def bootstrap_scan_tracking(
         notes.append(f"parent_skip:{ex}")
 
     try:
-        sync_scan_insights(engine, sid, allow_terminal=allow_terminal)
+        sync_scan_insights(engine, sid, allow_terminal=allow_terminal, token=token, token_base_url=base_url)
         notes.append("insights")
     except Exception as ex:
         notes.append(f"insights_skip:{ex}")
@@ -792,7 +792,18 @@ def bootstrap_scan_tracking(
     return {"ok": True, "scan_id": sid, "detail": ",".join(notes)}
 
 
-def sync_scan_insights(engine: Engine, scan_id: str, *, allow_terminal: bool = False) -> str:
+def sync_scan_insights(
+    engine: Engine,
+    scan_id: str,
+    *,
+    allow_terminal: bool = False,
+    token: Optional[str] = None,
+    token_base_url: str = "",
+) -> str:
+    """
+    `token` (optional) is reused only when it was issued for the same base_url this scan resolves to,
+    so a caller that already logged in does not log in a second time.
+    """
     sid = str(scan_id or "").strip()
     if not sid:
         raise ValueError("scan_id is required")
@@ -870,7 +881,9 @@ def sync_scan_insights(engine: Engine, scan_id: str, *, allow_terminal: bool = F
     except Exception:
         pass
 
-    token = Get_auth_token(base_url, env_row)
+    reuse_token = bool(token and token_base_url and token_base_url.rstrip("/") == base_url.rstrip("/"))
+    if not reuse_token:
+        token = Get_auth_token(base_url, env_row)
     try:
         insight_payload = fetch_parent_scan_insight_http(base_url, sid, token)
     except Exception as ex:

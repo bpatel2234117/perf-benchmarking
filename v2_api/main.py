@@ -2185,6 +2185,25 @@ async def get_scan_progress_detail_meta(scan_id: str, token: str = Depends(oauth
     }
 
 
+# scan_id -> time until which the live BigID classifier fetch is skipped (last live fetch returned nothing).
+# Stops every page poll (and every open tab) from logging in to BigID for a scan with no live data.
+_LIVE_HITS_MISS_UNTIL: Dict[str, datetime] = {}
+
+
+def _live_classifier_hits_cached(engine, sid: str):
+    until = _LIVE_HITS_MISS_UNTIL.get(sid)
+    if until is not None and datetime.utcnow() < until:
+        return [], "Live BigID fetch skipped: last attempt returned no rows (retrying after cooldown).", None
+    rows, note, hint = fetch_live_classifier_hits_from_bigid(engine, sid)
+    if not rows:
+        try:
+            ttl = max(30, int(os.getenv("CLASSIFIER_LIVE_MISS_TTL_SECONDS", "300") or "300"))
+        except Exception:
+            ttl = 300
+        _LIVE_HITS_MISS_UNTIL[sid] = datetime.utcnow() + timedelta(seconds=ttl)
+    return rows, note, hint
+
+
 @app.get("/api/scan/{scan_id}/classifier-hits")
 async def get_scan_classifier_hits(
     scan_id: str,
@@ -2206,12 +2225,12 @@ async def get_scan_classifier_hits(
     source = "db"
 
     if not rows:
-        live_rows, live_note, live_hint = fetch_live_classifier_hits_from_bigid(engine, sid)
+        live_rows, live_note, live_hint = _live_classifier_hits_cached(engine, sid)
         if live_rows:
             rows, note, hint = live_rows, live_note, live_hint
             source = "live"
     elif live:
-        live_rows, live_note, live_hint = fetch_live_classifier_hits_from_bigid(engine, sid)
+        live_rows, live_note, live_hint = _live_classifier_hits_cached(engine, sid)
         if live_rows:
             rows, note, hint = live_rows, live_note, live_hint
             source = "live"

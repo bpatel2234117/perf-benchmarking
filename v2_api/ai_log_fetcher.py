@@ -75,7 +75,9 @@ def get_db_connection_string():
     return DB_CONNECTION_STRING
 
 _LOG_TOKEN_CACHE: dict = {}
+_LOG_TOKEN_FAIL_UNTIL: dict = {}  # base_url -> epoch time before which we do not retry a failed login
 LOG_TOKEN_TTL_SECONDS = 300
+LOG_TOKEN_FAIL_COOLDOWN_SECONDS = 600
 
 def get_auth_token(base_url, env_row):
     # Log in once per environment and reuse the session token for API calls, as the tracker does.
@@ -84,7 +86,14 @@ def get_auth_token(base_url, env_row):
     cached = _LOG_TOKEN_CACHE.get(key)
     if cached and time.time() - cached[1] < LOG_TOKEN_TTL_SECONDS:
         return cached[0]
-    tok = Get_auth_token(base_url, env_row)
+    if time.time() < _LOG_TOKEN_FAIL_UNTIL.get(key, 0):
+        raise RuntimeError(f"auth cooldown after failed login for {key}; not retrying yet")
+    try:
+        tok = Get_auth_token(base_url, env_row)
+    except Exception:
+        _LOG_TOKEN_FAIL_UNTIL[key] = time.time() + LOG_TOKEN_FAIL_COOLDOWN_SECONDS
+        raise
+    _LOG_TOKEN_FAIL_UNTIL.pop(key, None)
     _LOG_TOKEN_CACHE[key] = (tok, time.time())
     return tok
 
